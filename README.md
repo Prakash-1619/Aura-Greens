@@ -1,63 +1,60 @@
 # 🌿 GoAura — Fuel Your Aura
-### Ultra-Luxury Microgreens & Living Superfoods Platform (Bangalore)
+### Luxury Microgreens Storefront & Admin Studio Platform (Bangalore)
 
 > Freshly harvested living microgreens grown sustainably in **HSR Layout, Bangalore**. Up to 40× more nutrient-dense, 100% chemical-free and pesticide-free.
 
 ---
 
-## ✨ Features
+## 🗂️ Versions & Branches
 
-- **🥦 Interactive Broccoli Mascot ("Broccy") & AI Concierge**: Conversational assistant for sulforaphane detox, workout recovery, culinary pairings, and storage advice.
-- **📱 User Authentication & OTP Verification**: Phone verification with 4-digit OTP simulation, geolocation auto-detect, and session analytics.
-- **🗂️ Multi-Window / Dedicated Tab Experience**:
-  - **🌟 Story & Home**: Complete brand narrative and growing philosophy.
-  - **🌿 Products Pantry**: Dedicated 17-variety catalog with Grid/List view switcher, live search, and category filters.
-  - **📦 Subscriptions & Tasting Box Builder**: Interactive custom box builder with Weekly, Fortnightly, and Monthly routines.
-  - **📖 Field Notebook**: 19-page luxury digital flipbook, Master Nutrition Index table, and downloadable PDF guidebook.
-  - **⚙️ Admin Studio Portal**: Complete authenticated store management suite.
-- **🔐 GoAura Admin Studio**:
-  - **Authentication**: `aura_green` / `aura@0704`
-  - **Catalog Manager**: Local image file upload (`<input type="file">` / Data URL), live pricing, stock toggle, and CRUD operations.
-  - **Global Settings**: Live editing of Instagram handle (`@goaura.greens`), WhatsApp ordering number, support email, and announcement banners.
-  - **Customer CRM**: Real-time customer analytics, session duration tracking, and CSV lead export.
-- **🍽️ Authentic Photography & Luxury Styling**: High-resolution tray photography and Michelin-star culinary plating imagery.
+| Version | File / Branch | Description |
+| :--- | :--- | :--- |
+| **v2 — Enhanced Portal (Latest)** | **`goaura_v2.html`** on `main` | Stricter architectural luxury UI, dynamic Categories Manager, dual-mode Cataloger (Split Workbench + Bulk Table), Portal Customizer (theme presets, corner strictness, section toggles, hero editor), expanded **About Us** section with FAQs & inquiry form, CRM, and JSON backup/restore. |
+| **v1 — Original UI App** | `index.html` on `main` *(and frozen on branch **`v1`** with `VERSION_1_SUMMARY.md`)* | The original first GoAura UI release kept intact for reference. |
+
+---
+
+## ✨ What's New in GoAura v2 (`goaura_v2.html`)
+
+- **Strict Architectural Luxury Aesthetic**: Crisp hairline borders, tabular numerals (`JetBrains Mono`), Playfair Display + DM Sans typography, and three live theme presets (*Emerald Estate*, *Midnight Conservatory*, *Warm Ivory Atelier*).
+- **Upgraded Admin Studio v2** (Left sidebar workspace, `aura_green` / `aura@0704`):
+  - **Overview & Completeness Audit**: Live KPI cards, category distribution chart, quick actions, and automatic flags for missing product details.
+  - **Dual-Mode Cataloger**: Edit items inside a rich 4-tab workbench (*Basics & Taxonomy*, *Packs & Harvest*, *Nutrition & Notes*, *Media & Story* with farm gallery presets & image upload) **or** update pricing, categories, badges, stock, featured flags, and sort order inline via the **Bulk Table** view. Supports duplicate, undo delete, and CSV export.
+  - **Categories Manager**: Create, edit, reorder, hide/show, color-tag, and icon-tag categories. Products safely reassign on delete, and changes sync instantaneously across the hero, showcase, filters, and footer.
+  - **Portal Customizer**: Edit brand name, tagline, logo mode, color theme, corner strictness (*Sharp / Balanced / Soft*), announcement bar, hero copy/image, and toggle every homepage section on or off.
+  - **About Us, Plans & FAQ Editor**: Customize mission, origin story, founder quote, farm hub details, subscription discounts, and FAQs.
+  - **CRM & Inquiries**: Manage About Us / wholesale inquiries (`New`, `Contacted`, `Converted`, `Archived`) with 1-click WhatsApp reply, plus OTP customer sessions and CSV exports.
+  - **Data & Access**: Local credential editor, full portal JSON backup/import, and factory reset.
+- **Enhanced Storefront**:
+  - Dynamic **Shop by Category** showcase, **Gallery / Compact List / Spec Table** catalog modes, intensity & stock filters, and 40g / 80g / 150g Chef Tray pricing.
+  - Expanded **About Us** section at the bottom (and dedicated `About Us` tab) with mission, impact stats, cultivation hub card, FAQ accordion, and direct inquiry form wired to Admin CRM.
+  - Preserves **19-Page Field Notebook**, **Custom Tasting Box Builder** (with flavor balance meter & running total), **Green Advisor Quiz**, and **Broccy AI Concierge**.
 
 ---
 
 ## 🚀 Quick Start / Local Running
 
-Clone the repository and run any static HTTP server (e.g. `serve`, `live-server`, or Python HTTP server):
-
 ```bash
-# Option 1: Using npx serve
-npx serve .
-
-# Option 2: Using Python
-python -m http.server 3000
+python3 -m http.server 3000
 ```
 
-Open `http://localhost:3000` in your browser.
+- **Open v2 (Enhanced Portal)**: `http://localhost:3000/goaura_v2.html`
+- **Open v1 (Classic App)**: `http://localhost:3000/index.html`
 
 ---
 
-## 🔐 Admin Credentials
+## 🔐 Admin Studio Credentials
 
-- **URL Tab**: Click **`Admin`** in the top navigation bar.
-- **Username**: `aura_green`
-- **Password**: `aura@0704`
-
----
-
-## 📦 Tech Stack
-
-- **Frontend**: Single-page application built with React 18 & Babel Standalone (zero build step required).
-- **Styling**: Tailwind CSS CDN, custom glassmorphism, gold-foil accents & Google DM Sans / Playfair Display typography.
-- **Data & Persistence**: Browser `localStorage` for offline persistence & real-time sync.
+- **Access**: Click **`Admin Studio`** in the top navigation bar (or footer).
+- **Default Username**: `aura_green`
+- **Default Password**: `aura@0704`
+*(Editable inside **Admin Studio v2 → Data & Access**; stored in browser `localStorage` under `goaura_v2_*` keys so v1 data remains separate.)*
 
 ---
 
 ## 📍 Brand & Cultivation Hub
 
-- **Location**: HSR Layout, Sector 2, Bangalore, India
+- **Location**: HSR Layout, Sector 2, Bangalore 560102, India
 - **WhatsApp**: `+91 9380252292`
 - **Instagram**: [`@goaura.greens`](https://instagram.com/goaura.greens)
+
