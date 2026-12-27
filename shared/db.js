@@ -36,6 +36,10 @@
     inquiries: PREFIX + 'inquiries',       // About Us / contact messages
     currentCustomer: PREFIX + 'active_customer',
     currentB2b: PREFIX + 'active_b2b',
+    customerTemplate: PREFIX + 'customer_template',
+    b2bTemplate: PREFIX + 'b2b_template',
+    adminTemplate: PREFIX + 'admin_template',
+    activityLog: PREFIX + 'activity_log',
     adminHash: PREFIX + 'admin_pass_hash'  // SHA-256 hash for local preview mode only
   };
 
@@ -453,6 +457,127 @@
     return `"${String(v ?? '').replace(/"/g, '""')}"`;
   }
 
+  function recordActivity({ portal = 'system', actor = 'Guest', action = 'Event', detail = '' }) {
+    const list = safeRead(KEYS.activityLog, []);
+    const item = {
+      id: uniqueId('ACT'),
+      portal,
+      actor: String(actor || 'Guest').slice(0, 120),
+      action: String(action || 'Event').slice(0, 80),
+      detail: String(detail || '').slice(0, 300),
+      at: new Date().toLocaleString('en-IN'),
+      ts: Date.now()
+    };
+    safeWrite(KEYS.activityLog, [item, ...list].slice(0, 250));
+    return item;
+  }
+
+  function seedDemoApprovalIfEmpty() {
+    const existing = safeRead(KEYS.b2bAccounts, null);
+    if (!Array.isArray(existing) || existing.length === 0) {
+      safeWrite(KEYS.b2bAccounts, [
+        {
+          uid: 'b2b_demo_pending_cafe',
+          businessName: 'Indiranagar Roastery & Kitchen',
+          name: 'Chef Rohan Verma',
+          email: 'rohan@roasterykitchen.example',
+          phone: '9845112233',
+          businessType: 'Café & Brunch',
+          city: 'Indiranagar, Bangalore',
+          estWeeklyVolume: '10–15 trays / week',
+          notes: 'Demo partner registration awaiting admin approval.',
+          template: 'sheet',
+          approvalStatus: 'Pending',
+          approvedTierPct: 5,
+          provider: 'partner_registration',
+          createdAt: new Date().toLocaleString('en-IN'),
+          lastLogin: new Date().toLocaleString('en-IN'),
+          loginCount: 1
+        }
+      ], false);
+    }
+  }
+
+  function registerB2bPartner(data) {
+    const accounts = safeRead(KEYS.b2bAccounts, []);
+    const emailKey = String(data.email || '').trim().toLowerCase();
+    const idx = accounts.findIndex(a => (emailKey && String(a.email || '').toLowerCase() === emailKey) || (data.phone && a.phone === data.phone));
+    const nowStr = new Date().toLocaleString('en-IN');
+    let saved;
+    if (idx >= 0) {
+      saved = {
+        ...accounts[idx],
+        ...data,
+        lastLogin: nowStr,
+        loginCount: (accounts[idx].loginCount || 1) + 1
+      };
+      accounts[idx] = saved;
+    } else {
+      saved = {
+        uid: data.uid || uniqueId('B2BUSER'),
+        businessName: String(data.businessName || '').trim(),
+        name: String(data.name || '').trim(),
+        email: emailKey,
+        phone: String(data.phone || '').trim(),
+        businessType: data.businessType || 'Café & Brunch',
+        city: data.city || 'Bangalore',
+        estWeeklyVolume: data.estWeeklyVolume || '5–10 trays / week',
+        notes: String(data.notes || '').slice(0, 1000),
+        template: data.template || 'sheet',
+        approvalStatus: data.approvalStatus || 'Pending',
+        approvedTierPct: Number(data.approvedTierPct || 0),
+        provider: data.provider || 'partner_registration',
+        createdAt: nowStr,
+        lastLogin: nowStr,
+        loginCount: 1
+      };
+      accounts.unshift(saved);
+    }
+    safeWrite(KEYS.b2bAccounts, accounts);
+    safeWrite(KEYS.currentB2b, saved);
+    if (saved.template) safeWrite(KEYS.b2bTemplate, saved.template);
+    recordActivity({
+      portal: 'b2b',
+      actor: saved.businessName || saved.name,
+      action: idx >= 0 ? 'Partner Login' : 'Partner Registered',
+      detail: `Status: ${saved.approvalStatus} • ${saved.businessType} (${saved.city})`
+    });
+    return saved;
+  }
+
+  function updateB2bApproval(uidOrEmail, approvalStatus, approvedTierPct = 5, adminNote = '') {
+    const accounts = safeRead(KEYS.b2bAccounts, []);
+    const key = String(uidOrEmail || '').toLowerCase();
+    let updated = null;
+    const next = accounts.map(a => {
+      if (String(a.uid || '').toLowerCase() === key || String(a.email || '').toLowerCase() === key) {
+        updated = {
+          ...a,
+          approvalStatus,
+          approvedTierPct: approvalStatus === 'Approved' ? Number(approvedTierPct || 5) : 0,
+          adminNote: adminNote !== undefined ? adminNote : (a.adminNote || ''),
+          reviewedAt: new Date().toLocaleString('en-IN')
+        };
+        return updated;
+      }
+      return a;
+    });
+    safeWrite(KEYS.b2bAccounts, next);
+    const active = safeRead(KEYS.currentB2b, null);
+    if (active && updated && (active.uid === updated.uid || (active.email && active.email.toLowerCase() === String(updated.email || '').toLowerCase()))) {
+      safeWrite(KEYS.currentB2b, updated);
+    }
+    if (updated) {
+      recordActivity({
+        portal: 'b2b',
+        actor: 'Admin Studio',
+        action: `Partner ${approvalStatus}`,
+        detail: `${updated.businessName}${approvalStatus === 'Approved' ? ` (Tier ${updated.approvedTierPct}% off)` : ''}`
+      });
+    }
+    return updated;
+  }
+
   function resetAllData() {
     const D = global.GOAURA_DATA;
     safeWrite(KEYS.products, D.DEFAULT_PRODUCTS);
@@ -465,6 +590,7 @@
   }
 
   ensureDefaults();
+  seedDemoApprovalIfEmpty();
 
   global.GoAuraDB = {
     KEYS,
@@ -482,6 +608,9 @@
     recordOrder,
     recordB2bQuote,
     recordInquiry,
+    recordActivity,
+    registerB2bPartner,
+    updateB2bApproval,
     exportAllJson,
     importAllJson,
     downloadFile,

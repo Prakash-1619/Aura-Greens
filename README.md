@@ -9,26 +9,30 @@
 
 | Branch | Architecture | Description |
 | :--- | :--- | :--- |
-| **`main` & `v3` (Latest)** | **3 Separate Portals** (`/` • `/b2b` • `/admin-studio`) | Production-ready Vercel layout with **Glassy Customer Portal**, **Strict Architectural B2B Portal**, **Private Dual Admin Studio** (*Customer Admin* + *B2B Admin*), real-time DB layer (`shared/db.js`), Firebase Auth/Firestore wiring, `firestore.rules`, and `vercel.json`. |
+| **`main` (Latest)** | **Unified 1-Button Login + 3 Portals** (`/` • `/b2b` • `/admin`) | Single `Login` button on the main portal offering **Customer**, **Partner (B2B)**, and **Admin Studio** — each with **3 selectable UI templates**. Personalized logged-in Customer portal (loyalty points, archetype bar, recommended-for-you, repeat last order), B2B Partner **Registration → Pending → Admin Approval** workflow with **Retail vs Wholesale comparison**, and **Dual-Window Admin Studio** (`?window=customer` & `?window=b2b` pop-out windows, 3 Admin templates, CRM, packing slips, commercial quotes, activity feed, margin calculator, bulk catalog table). |
+| **`v3`** | **3 Separate Portals** (`/` • `/b2b` • `/admin-studio`) | Multi-portal GoAura v3 baseline preserved as a snapshot. |
 | **`v2`** | Single-file `goaura_v2.html` | Strict architectural luxury single-portal v2 snapshot. |
 | **`v1`** | Single-file `index.html` *(+ `VERSION_1_SUMMARY.md`)* | Original first GoAura UI app kept intact. |
 
 ---
 
-## 🚪 The Three Portals (GoAura v3)
+## 🚪 Unified Login & The Three Portals
 
-1. **Customer Interaction Portal** — `/` ([index.html](index.html))
-   - **Glassy Botanical Luxury** design (frosted translucent surfaces, soft rounded cards, ambient glow orbs).
-   - **Zero admin links, buttons, or login popups exposed.**
-   - Features: 4-step **Interactive Green Quiz** (saves Green Archetype), **Broccy AI Concierge Chatbot** (multi-turn, typing dots, inline add-to-basket, order tracker), dynamic categories, Tasting Box Builder, Subscriptions Club, 19-Page Field Notebook, Customer Account Drawer, and expanded About Us + FAQ + Inquiry Form.
-2. **B2B Hospitality & Wholesale Portal** — `/b2b` ([b2b/index.html](b2b/index.html))
-   - **Strict Architectural Luxury** design (dark emerald estate headers, hairline borders, `JetBrains Mono` tabular numerals).
-   - **Zero admin links, buttons, or login popups exposed.**
-   - Features: Wholesale Spec Sheet (MOQ, `150g` / `500g` / `1kg` tiers, lead times, plating colors), automatic volume discount RFQ Sheet (5% / 10% / 15%), **B2B Menu Pairing Quiz**, **Aura Chef Desk Bot**, Partner Login & Quote Tracker.
-3. **Private Dual Admin Studio** — `/admin-studio` ([admin/index.html](admin/index.html))
-   - Completely separated route (`noindex, nofollow`), **never linked from public portals**.
-   - **Zero hardcoded plaintext passwords**: uses Firebase Auth Google Sign-In allowlist when live, or a **SHA-256 hashed local passcode** created on first visit in local preview mode.
-   - Switch instantly between **Customer Portal Admin** (Retail Cataloger, Categories, Glassy UI Customizer, Orders Pipeline, Customer Logins, Quizzes & Bot Logs, Care Inquiries) and **B2B Portal Admin** (Wholesale Tier Cataloger, RFQ & Sample CRM, Partner Logins, Menu Quiz & Bot Logs, B2B Settings).
+1. **Main Customer Portal** — `/` ([index.html](index.html))
+   - **Single `Login` button** opening 3 role cards (**Customer**, **Partner (B2B)**, **Admin Studio**) with **3 selectable UI templates** per role and automatic routing.
+   - **Customer Templates**: *Glassy Botanical*, *Emerald Sanctuary* (dark luxury), *Minimal Crisp*.
+   - **Personalized after login**: dynamic greeting, live template switcher pills, **Loyalty Points** (1 pt per ₹10 spent), saved Green Archetype, **Recommended For You** row, and **Repeat Last Order**.
+   - Features: 4-step **Interactive Green Quiz**, **Broccy AI Concierge Chatbot**, Tasting Box Builder, Subscriptions Club, 19-Page Field Notebook, Account Drawer, and About Us + FAQ + Inquiry Form.
+2. **B2B Hospitality & Wholesale Portal** — `/b2b/` ([b2b/index.html](b2b/index.html))
+   - **Partner Templates**: *Executive Sheet* (table), *Chef Gallery* (visual cards), *Express Grid* (fast +/- ordering).
+   - **Registration → Approval Workflow**: New partner registrations begin as **Pending Admin Approval** (retail reference prices stay visible while wholesale checkout unlocks instantly in real time when approved in Admin Studio).
+   - **Retail vs Wholesale Comparison**: Side-by-side Retail `40g / 80g / 150g` vs Wholesale `150g / 500g / 1kg` + live **Savings %** badges across all 3 templates.
+   - Features: **B2B Menu Pairing Quiz**, **Aura Chef Desk Bot**, RFQ Drawer with automatic volume tiers + approved partner floor discount, and Quote Tracker.
+3. **Dual-Window Admin Studio** — `/admin/` ([admin/index.html](admin/index.html))
+   - **3 Admin Templates**: *Executive Command*, *Dense Operations*, *Editorial Atelier*.
+   - **Two Separate Tabs & Pop-Out Windows**: `Window 01: Customer Portal Admin` (`?window=customer`) and `Window 02: B2B Hospitality Admin` (`?window=b2b`).
+   - **Zero hardcoded plaintext passwords**: uses Firebase Auth Google Sign-In allowlist when live, or a **SHA-256 hashed local passcode** created on first visit (with in-app passcode rotation).
+   - Comprehensive tools: KPI Dashboards, Category Distribution chart, Live Activity Feed, Catalog Completeness Audit, Split Workbench + Bulk Spreadsheet Retail Cataloger, Image Presets & Local Upload, Category/FAQ/Plan CRUD, Orders + printable Packing Slips, Customer CRM (segments, loyalty, notes, session logs), **Partner Approvals Queue** (1-click Approve/Reject/Suspend with tier discount picker), Wholesale Margin % table, RFQ Pipeline + printable Commercial Quotes, Volume Tier Editor, and CSV/JSON exports.
 
 ---
 

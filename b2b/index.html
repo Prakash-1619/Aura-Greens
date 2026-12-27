@@ -79,10 +79,22 @@
       const [categories, setCategories] = useState(() => DB.get(DB.KEYS.categories, D.DEFAULT_CATEGORIES));
       const [settings, setSettings] = useState(() => ({ ...D.DEFAULT_B2B_SETTINGS, ...DB.get(DB.KEYS.b2bSettings, {}) }));
       const [quotes, setQuotes] = useState(() => DB.get(DB.KEYS.b2bQuotes, D.DEFAULT_B2B_QUOTES));
-      const [partner, setPartner] = useState(() => DB.get(DB.KEYS.currentB2b, null));
+      const [partner, setPartner] = useState(() => {
+        const cur = DB.get(DB.KEYS.currentB2b, null);
+        if (!cur) return null;
+        const all = DB.get(DB.KEYS.b2bAccounts, []);
+        const fresh = all.find(a => (cur.uid && a.uid === cur.uid) || (cur.email && String(a.email || '').toLowerCase() === String(cur.email).toLowerCase()));
+        return fresh || cur;
+      });
       const [dbMode, setDbMode] = useState('local');
 
-      const [view, setView] = useState('sheet'); // sheet | grid
+      const [view, setView] = useState(() => {
+        const qp = new URLSearchParams(window.location.search).get('template');
+        const valid = ['sheet', 'gallery', 'express'];
+        if (qp && valid.includes(qp)) { DB.set(DB.KEYS.b2bTemplate, qp); return qp; }
+        const saved = DB.get(DB.KEYS.b2bTemplate, 'sheet');
+        return valid.includes(saved) ? saved : 'sheet';
+      });
       const [catFilter, setCatFilter] = useState('All');
       const [query, setQuery] = useState('');
       const [orderLines, setOrderLines] = useState([]); // { key, p, pack, qty, unitPrice }
@@ -94,6 +106,13 @@
       const [botOpen, setBotOpen] = useState(false);
       const [toast, setToast] = useState('');
 
+      const switchTemplate = (t) => {
+        setView(t);
+        DB.set(DB.KEYS.b2bTemplate, t);
+      };
+
+      const isApproved = partner?.approvalStatus === 'Approved';
+
       useEffect(() => {
         DB.initFirebase().then(m => setDbMode(m));
         const unsub = DB.subscribe((key, val) => {
@@ -101,12 +120,24 @@
           if (key === DB.KEYS.categories && Array.isArray(val)) setCategories(val);
           if (key === DB.KEYS.b2bSettings && val) setSettings(s => ({ ...s, ...val }));
           if (key === DB.KEYS.b2bQuotes && Array.isArray(val)) setQuotes(val);
+          if (key === DB.KEYS.b2bTemplate && ['sheet', 'gallery', 'express'].includes(val)) setView(val);
+          if (key === DB.KEYS.currentB2b) setPartner(val);
+          if (key === DB.KEYS.b2bAccounts && Array.isArray(val)) {
+            setPartner(cur => {
+              if (!cur) return cur;
+              const match = val.find(a => (cur.uid && a.uid === cur.uid) || (cur.email && String(a.email || '').toLowerCase() === String(cur.email).toLowerCase()));
+              if (match && match.approvalStatus !== cur.approvalStatus) {
+                notify(match.approvalStatus === 'Approved' ? 'Account Approved! Wholesale ordering unlocked.' : `Partner status updated: ${match.approvalStatus}`);
+              }
+              return match || cur;
+            });
+          }
         });
         DB.recordSessionEvent({ portal: 'b2b', user: partner, page: 'catalog', event: 'visit' });
         return unsub;
       }, []);
 
-      const notify = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2800); };
+      const notify = (msg) => { setToast(msg); setTimeout(() => setToast(''), 3200); };
 
       const wholesaleProducts = useMemo(
         () => [...products].filter(p => p.b2bEnabled !== false).sort((a, b) => (a.order ?? 999) - (b.order ?? 999)),
@@ -125,8 +156,20 @@
         if (pack === '1kg') return Number(p.b2bPrice1kg || 1680);
         return Number(p.b2bPrice150 || p.price150 || 310);
       };
+      const getRetail150 = (p) => Number(p.price150 || Math.round(Number(p.price80 || 220) * 1.75));
+      const getSavingsPct = (p) => {
+        const ret = getRetail150(p);
+        const ws = getPackPrice(p, '150g');
+        if (!ret || ret <= ws) return 0;
+        return Math.round((1 - ws / ret) * 100);
+      };
 
       const addTray = (p, pack = '150g', qtyAdd = null) => {
+        if (!isApproved) {
+          notify('Wholesale checkout unlocks after admin approval. You can still request a Sample Flight below.');
+          if (!partner) setAuthOpen(true);
+          return;
+        }
         const addQty = qtyAdd || Number(p.b2bMoq || 2);
         const unitPrice = getPackPrice(p, pack);
         const key = `${p.id}_${pack}`;
@@ -136,26 +179,43 @@
         notify(`Added ${addQty} × ${p.name} (${pack}) to RFQ sheet`);
       };
 
+      const stepExpress = (p, pack, delta) => {
+        if (!isApproved) {
+          notify('Wholesale ordering requires an Approved Partner account.');
+          if (!partner) setAuthOpen(true);
+          return;
+        }
+        const key = `${p.id}_${pack}`;
+        const unitPrice = getPackPrice(p, pack);
+        setOrderLines(prev => {
+          const existing = prev.find(l => l.key === key);
+          if (!existing) {
+            if (delta <= 0) return prev;
+            return [...prev, { key, p, pack, qty: delta, unitPrice }];
+          }
+          const nextQty = existing.qty + delta;
+          if (nextQty <= 0) return prev.filter(l => l.key !== key);
+          return prev.map(l => l.key === key ? { ...l, qty: nextQty } : l);
+        });
+      };
+
       const totalQty = orderLines.reduce((s, l) => s + l.qty, 0);
       const rawSubtotal = orderLines.reduce((s, l) => s + l.qty * l.unitPrice, 0);
       const discountPct = useMemo(() => {
         const tiers = [...(settings.volumeDiscounts || [])].sort((a, b) => b.minQty - a.minQty);
         const match = tiers.find(t => totalQty >= t.minQty);
-        return match ? match.pct : 0;
-      }, [totalQty, settings.volumeDiscounts]);
+        const volumePct = match ? Number(match.pct || 0) : 0;
+        const partnerFloor = isApproved ? Number(partner?.approvedTierPct || 0) : 0;
+        return Math.max(volumePct, partnerFloor);
+      }, [totalQty, settings.volumeDiscounts, isApproved, partner]);
       const finalEstimate = Math.round(rawSubtotal * (1 - discountPct / 100));
 
       const onPartnerLogin = (acct) => {
-        setPartner(acct);
-        DB.set(DB.KEYS.currentB2b, acct);
-        const all = DB.get(DB.KEYS.b2bAccounts, []);
-        const idx = all.findIndex(a => a.email === acct.email || a.phone === acct.phone);
-        const rec = { ...acct, lastLogin: new Date().toLocaleString('en-IN'), loginCount: idx >= 0 ? (all[idx].loginCount || 1) + 1 : 1 };
-        if (idx >= 0) all[idx] = { ...all[idx], ...rec }; else all.unshift(rec);
-        DB.set(DB.KEYS.b2bAccounts, all);
-        DB.recordSessionEvent({ portal: 'b2b', user: acct, page: 'partner_login', event: 'login' });
+        const saved = DB.registerB2bPartner({ ...acct, template: view });
+        setPartner(saved);
+        DB.recordSessionEvent({ portal: 'b2b', user: saved, page: 'partner_login', event: 'login' });
         setAuthOpen(false);
-        notify(`Welcome, ${acct.businessName}`);
+        notify(saved.approvalStatus === 'Approved' ? `Welcome back, ${saved.businessName} (Approved)` : `Registered ${saved.businessName} — awaiting Admin Approval`);
       };
 
       const myQuotes = useMemo(() => {
@@ -172,7 +232,7 @@
             </div>
           )}
 
-          {/* Strict Architectural Header (ZERO Admin links or popups) */}
+          {/* Strict Architectural Header */}
           <header className="sticky top-0 z-50 bg-white border-b border-forestDeep/15 px-4 md:px-8">
             <div className="max-w-7xl mx-auto h-[68px] flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
@@ -185,28 +245,30 @@
                 </div>
               </div>
 
-              <nav className="hidden md:flex items-center gap-5 text-xs font-semibold text-slateInk">
-                <a href="#wholesale" className="hover:text-forestDeep">Wholesale Sheet</a>
-                <a href="#tiers" className="hover:text-forestDeep">Volume Tiers</a>
-                <a href="#quote" className="hover:text-forestDeep">Request Quote</a>
-                <button onClick={() => setQuizOpen(true)} className="text-goldDark font-bold hover:text-forestDeep cursor-pointer">Menu Matcher Quiz</button>
-                <a href="../" className="text-botanical border-l border-forestDeep/15 pl-4 hover:underline">Consumer Store →</a>
+              <nav className="hidden lg:flex items-center gap-4 text-xs font-semibold text-slateInk whitespace-nowrap">
+                <a href="#wholesale" className="hover:text-forestDeep whitespace-nowrap">Pricing Matrix</a>
+                <a href="#tiers" className="hover:text-forestDeep whitespace-nowrap">Tiers</a>
+                <a href="#quote" className="hover:text-forestDeep whitespace-nowrap">Request Quote</a>
+                <button onClick={() => setQuizOpen(true)} className="text-goldDark font-bold hover:text-forestDeep cursor-pointer whitespace-nowrap">Menu Quiz</button>
+                <a href="../" className="text-botanical border-l border-forestDeep/15 pl-3.5 hover:underline whitespace-nowrap">Consumer Store →</a>
               </nav>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0 whitespace-nowrap">
                 {partner ? (
-                  <button onClick={() => setAuthOpen(true)} className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded border border-forestDeep/20 bg-ivory text-xs font-bold text-forestDeep cursor-pointer">
-                    <span className="w-1.5 h-1.5 rounded-full bg-leaf"></span> {partner.businessName}
+                  <button onClick={() => setAuthOpen(true)} className={`flex items-center gap-1.5 px-3 py-1.5 rounded border text-xs font-bold cursor-pointer whitespace-nowrap ${isApproved ? 'border-botanical/40 bg-sage text-forestDeep' : 'border-amber-400 bg-amber-50 text-amber-900'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${isApproved ? 'bg-botanical' : 'bg-amber-500 animate-pulse'}`}></span>
+                    <span className="max-w-[115px] truncate">{partner.businessName}</span>
+                    <span className="hidden sm:inline mono text-[9px] uppercase px-1.5 py-0.5 rounded bg-white/80">{partner.approvalStatus || 'Pending'}</span>
                   </button>
                 ) : (
-                  <button onClick={() => setAuthOpen(true)} className="hidden sm:flex items-center gap-1.5 px-3 py-2 rounded border border-forestDeep/20 text-xs font-bold text-forestDeep hover:bg-ivory cursor-pointer">
+                  <button onClick={() => setAuthOpen(true)} className="flex items-center gap-1.5 px-3 py-2 rounded border border-forestDeep/20 text-xs font-bold text-forestDeep hover:bg-ivory cursor-pointer whitespace-nowrap">
                     <Icon name="user" size={13} /> Partner Login
                   </button>
                 )}
-                <button onClick={() => setBotOpen(true)} className="px-3 py-2 rounded bg-forestDeep text-white text-xs font-bold hover:bg-forest flex items-center gap-1.5 cursor-pointer">
-                  <Icon name="message" size={13} /> Chef Desk
+                <button onClick={() => setBotOpen(true)} className="px-3 py-2 rounded bg-forestDeep text-white text-xs font-bold hover:bg-forest flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
+                  <Icon name="message" size={13} /> <span className="hidden sm:inline">Chef Desk</span>
                 </button>
-                <button onClick={() => setDrawerOpen(true)} className="gold-btn px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer">
+                <button onClick={() => setDrawerOpen(true)} className="gold-btn px-3.5 py-2 text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap">
                   <Icon name="fileText" size={13} /> RFQ ({totalQty})
                 </button>
               </div>
@@ -214,7 +276,7 @@
           </header>
 
           {/* Strict Dark Estate Hero */}
-          <section className="relative bg-forestDeep text-white border-b border-gold/30 overflow-hidden py-14 md:py-18 px-6">
+          <section className="relative bg-forestDeep text-white border-b border-gold/30 overflow-hidden py-12 md:py-16 px-6">
             <img src={asset(settings.heroImage)} alt="Chef Plating" className="absolute inset-0 w-full h-full object-cover opacity-20" />
             <div className="absolute inset-0 bg-gradient-to-r from-forestDeep via-forestDeep/95 to-forestDeep/60"></div>
             <div className="max-w-7xl mx-auto relative z-10 grid lg:grid-cols-[1.2fr_0.8fr] gap-10 items-center">
@@ -226,7 +288,7 @@
                 </h1>
                 <p className="mt-5 text-sm md:text-base text-white/70 max-w-xl leading-relaxed">{settings.heroSubtitle}</p>
                 <div className="mt-7 flex flex-wrap gap-3">
-                  <a href="#wholesale" className="gold-btn px-6 py-3 text-xs uppercase tracking-wider">Open Wholesale Sheet →</a>
+                  <a href="#wholesale" className="gold-btn px-6 py-3 text-xs uppercase tracking-wider">Compare Retail vs Wholesale →</a>
                   <button onClick={() => setQuizOpen(true)} className="px-5 py-3 rounded border border-white/25 text-xs font-bold hover:bg-white/10 cursor-pointer">Run Menu Pairing Quiz</button>
                 </div>
               </div>
@@ -244,9 +306,52 @@
             </div>
           </section>
 
+          {/* PARTNER APPROVAL STATUS GATE / BANNER */}
+          <section className="px-6 pt-6 max-w-7xl mx-auto w-full">
+            {!partner ? (
+              <div className="strict-card p-5 border-l-4 border-l-gold flex flex-col md:flex-row md:items-center justify-between gap-4 bg-white">
+                <div>
+                  <div className="mono text-[10px] uppercase tracking-widest text-goldDark font-bold">Partner Onboarding • Register → Admin Approval → Wholesale Access</div>
+                  <div className="text-sm font-bold text-forestDeep mt-1">Browsing Retail &amp; Wholesale Reference Sheet</div>
+                  <p className="text-xs text-slateInk mt-0.5">All retail MRP prices (40g / 80g / 150g) and wholesale tier estimates are visible below. Register your kitchen to unlock standing-order checkout once approved by GoAura Admin.</p>
+                </div>
+                <button onClick={() => setAuthOpen(true)} className="gold-btn px-5 py-2.5 text-xs shrink-0 cursor-pointer">Register Partner Account →</button>
+              </div>
+            ) : isApproved ? (
+              <div className="strict-card p-5 border-l-4 border-l-botanical bg-sage/70 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-botanical text-white mono text-[10px] uppercase font-bold">✓ Approved Partner</span>
+                    <span className="mono text-xs font-bold text-forestDeep">Unlocked Floor Discount: {partner.approvedTierPct || 5}% off</span>
+                  </div>
+                  <div className="text-sm font-bold text-forestDeep mt-1">{partner.businessName} — {partner.name} ({partner.city})</div>
+                  <div className="text-xs text-slateInk mt-0.5">Full wholesale tray ordering and standing order quotes are active.{partner.adminNote ? ` Admin note: "${partner.adminNote}"` : ''}</div>
+                </div>
+                <button onClick={() => setAuthOpen(true)} className="px-4 py-2 rounded border border-forestDeep/20 bg-white text-xs font-bold text-forestDeep shrink-0 cursor-pointer">Account Details</button>
+              </div>
+            ) : (
+              <div className="strict-card p-5 border-l-4 border-l-amber-500 bg-amber-50/90 flex flex-col md:flex-row md:items-center justify-between gap-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-amber-500 text-white mono text-[10px] uppercase font-bold">
+                      {partner.approvalStatus === 'Rejected' ? 'Application Declined' : partner.approvalStatus === 'Suspended' ? 'Account Suspended' : 'Pending Admin Approval'}
+                    </span>
+                    <span className="mono text-[11px] text-amber-900">Submitted: {partner.createdAt || 'Just now'}</span>
+                  </div>
+                  <div className="text-sm font-bold text-amber-950 mt-1">{partner.businessName} ({partner.businessType || 'Hospitality'}) • {partner.email}</div>
+                  <p className="text-xs text-amber-900/90 mt-0.5 leading-relaxed">
+                    You can browse <strong>Retail vs Wholesale reference pricing</strong> and request a <strong>Sample Flight</strong> right now. Wholesale tray checkout unlocks <strong>automatically in real time</strong> as soon as GoAura approves your account in <em>Admin Studio → B2B Desk → Partner Approvals</em>.
+                    {partner.adminNote ? ` Admin note: "${partner.adminNote}"` : ''}
+                  </p>
+                </div>
+                <button onClick={() => setAuthOpen(true)} className="px-4 py-2 rounded border border-amber-400 bg-white text-xs font-bold text-amber-900 shrink-0 cursor-pointer">View Profile</button>
+              </div>
+            )}
+          </section>
+
           {/* Wholesale Volume Tiers */}
-          <section id="tiers" className="py-10 px-6 bg-white border-b border-forestDeep/10">
-            <div className="max-w-7xl mx-auto grid md:grid-cols-3 gap-4">
+          <section id="tiers" className="py-8 px-6 max-w-7xl mx-auto w-full">
+            <div className="grid md:grid-cols-3 gap-4">
               {(settings.volumeDiscounts || []).map((t, i) => (
                 <div key={i} className={`strict-card p-5 flex items-center justify-between ${discountPct === t.pct ? 'border-gold bg-ivory' : ''}`}>
                   <div>
@@ -259,96 +364,162 @@
             </div>
           </section>
 
-          {/* Wholesale Spec Catalog */}
-          <section id="wholesale" className="py-14 px-6 max-w-7xl mx-auto w-full flex-1">
+          {/* Wholesale Spec Catalog — 3 Live Templates with Retail vs Wholesale Comparison */}
+          <section id="wholesale" className="py-6 pb-14 px-6 max-w-7xl mx-auto w-full flex-1">
             <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
               <div>
-                <div className="mono text-[10px] uppercase tracking-[0.22em] text-botanical font-bold">Live Commercial Sheet</div>
-                <h2 className="display text-3xl md:text-4xl font-bold text-forestDeep mt-1">Wholesale Microgreens Catalog</h2>
+                <div className="mono text-[10px] uppercase tracking-[0.22em] text-botanical font-bold">Retail MRP vs Wholesale Comparison</div>
+                <h2 className="display text-3xl md:text-4xl font-bold text-forestDeep mt-1">Partner Catalog &amp; Pricing Matrix</h2>
               </div>
               <div className="flex flex-wrap gap-2 items-center">
-                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter SKU, color, cultivar…" className="strict-input px-3.5 py-2 text-xs w-56 bg-white" />
+                <input value={query} onChange={e => setQuery(e.target.value)} placeholder="Filter SKU, color, cultivar…" className="strict-input px-3.5 py-2 text-xs w-52 bg-white" />
                 <select value={catFilter} onChange={e => setCatFilter(e.target.value)} className="strict-input px-3 py-2 text-xs font-semibold bg-white">
                   <option value="All">All Categories</option>
                   {categories.map(c => <option key={c.id} value={c.name}>{c.name}</option>)}
                 </select>
                 <div className="flex border border-forestDeep/15 rounded overflow-hidden bg-white">
-                  <button onClick={() => setView('sheet')} className={`px-3 py-2 text-xs font-bold cursor-pointer ${view === 'sheet' ? 'bg-forestDeep text-white' : 'text-slateInk'}`}>Table</button>
-                  <button onClick={() => setView('grid')} className={`px-3 py-2 text-xs font-bold cursor-pointer ${view === 'grid' ? 'bg-forestDeep text-white' : 'text-slateInk'}`}>Cards</button>
+                  {[
+                    ['sheet', 'Executive Sheet'],
+                    ['gallery', 'Chef Gallery'],
+                    ['express', 'Express Grid']
+                  ].map(([id, lbl]) => (
+                    <button key={id} onClick={() => switchTemplate(id)} className={`px-3 py-2 text-[11px] font-bold cursor-pointer whitespace-nowrap ${view === id ? 'bg-forestDeep text-goldLight' : 'text-slateInk hover:bg-ivory'}`}>{lbl}</button>
+                  ))}
                 </div>
               </div>
             </div>
 
-            {view === 'sheet' ? (
+            {view === 'sheet' && (
               <div className="strict-card overflow-x-auto">
-                <table className="w-full text-left text-xs min-w-[920px]">
+                <table className="w-full text-left text-xs min-w-[1040px]">
                   <thead className="bg-forestDeep text-white mono text-[10px] uppercase tracking-wider">
                     <tr>
-                      <th className="p-3.5">SKU</th>
-                      <th className="p-3.5">Cultivar</th>
+                      <th className="p-3.5">SKU / Cultivar</th>
                       <th className="p-3.5">Plating Color</th>
-                      <th className="p-3.5">Lead / Shelf</th>
+                      <th className="p-3.5 text-right bg-white/5">Retail 40g / 80g</th>
+                      <th className="p-3.5 text-right bg-white/5">Retail 150g</th>
+                      <th className="p-3.5 text-right">B2B 150g</th>
+                      <th className="p-3.5 text-center">Savings</th>
+                      <th className="p-3.5 text-right">B2B 500g</th>
+                      <th className="p-3.5 text-right">B2B 1kg</th>
                       <th className="p-3.5 text-center">MOQ</th>
-                      <th className="p-3.5 text-right">150g Tray</th>
-                      <th className="p-3.5 text-right">500g Pack</th>
-                      <th className="p-3.5 text-right">1kg Bulk</th>
-                      <th className="p-3.5 text-right">Add to RFQ</th>
+                      <th className="p-3.5 text-right">{isApproved ? 'Add to RFQ' : 'Approval Lock'}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-forestDeep/10">
-                    {filtered.map(p => (
-                      <tr key={p.id} className="hover:bg-ivory/70">
-                        <td className="p-3.5 mono text-slateInk">{p.sku}</td>
-                        <td className="p-3.5 font-bold text-forestDeep">
-                          <div className="flex items-center gap-2.5">
-                            <img src={asset(p.image)} className="w-9 h-9 rounded object-cover border border-forestDeep/10" />
-                            <div><div>{p.name}</div><div className="text-[10px] font-normal text-slateInk">{p.taste}</div></div>
-                          </div>
-                        </td>
-                        <td className="p-3.5 text-slateInk">{p.b2bPlatingColor || 'Fresh Green'}</td>
-                        <td className="p-3.5 mono text-[11px]">{p.b2bLeadDays || 8}d / {p.shelfLife?.split(' ')[0] || '7–10'}d</td>
-                        <td className="p-3.5 text-center mono font-bold">{p.b2bMoq || 2}</td>
-                        <td className="p-3.5 text-right mono font-bold">₹{getPackPrice(p, '150g')}</td>
-                        <td className="p-3.5 text-right mono font-bold text-botanical">₹{getPackPrice(p, '500g')}</td>
-                        <td className="p-3.5 text-right mono font-bold text-goldDark">₹{getPackPrice(p, '1kg')}</td>
-                        <td className="p-3.5 text-right whitespace-nowrap">
-                          <button onClick={() => addTray(p, '150g')} className="px-2 py-1 rounded bg-ivory border border-forestDeep/20 text-[10px] font-bold hover:bg-sage mr-1 cursor-pointer">+150g</button>
-                          <button onClick={() => addTray(p, '500g')} className="px-2 py-1 rounded bg-forestDeep text-goldLight text-[10px] font-bold hover:bg-forest cursor-pointer">+500g</button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filtered.map(p => {
+                      const sav = getSavingsPct(p);
+                      return (
+                        <tr key={p.id} className="hover:bg-ivory/70">
+                          <td className="p-3.5 font-bold text-forestDeep">
+                            <div className="flex items-center gap-2.5">
+                              <img src={asset(p.image)} className="w-9 h-9 rounded object-cover border border-forestDeep/10" />
+                              <div><div>{p.name}</div><div className="mono text-[10px] font-normal text-slateInk">{p.sku} • {p.taste}</div></div>
+                            </div>
+                          </td>
+                          <td className="p-3.5 text-slateInk">{p.b2bPlatingColor || 'Fresh Green'}</td>
+                          <td className="p-3.5 text-right mono text-slateInk bg-ivory/40">₹{p.price40} / ₹{p.price80}</td>
+                          <td className="p-3.5 text-right mono text-slateInk line-through bg-ivory/40">₹{getRetail150(p)}</td>
+                          <td className="p-3.5 text-right mono font-bold text-forestDeep">₹{getPackPrice(p, '150g')}</td>
+                          <td className="p-3.5 text-center">
+                            <span className="px-2 py-0.5 rounded bg-sage text-botanical mono text-[10px] font-bold">-{sav}%</span>
+                          </td>
+                          <td className="p-3.5 text-right mono font-bold text-botanical">₹{getPackPrice(p, '500g')}</td>
+                          <td className="p-3.5 text-right mono font-bold text-goldDark">₹{getPackPrice(p, '1kg')}</td>
+                          <td className="p-3.5 text-center mono font-bold">{p.b2bMoq || 2}</td>
+                          <td className="p-3.5 text-right whitespace-nowrap">
+                            {isApproved ? (
+                              <>
+                                <button onClick={() => addTray(p, '150g')} className="px-2 py-1 rounded bg-ivory border border-forestDeep/20 text-[10px] font-bold hover:bg-sage mr-1 cursor-pointer">+150g</button>
+                                <button onClick={() => addTray(p, '500g')} className="px-2 py-1 rounded bg-forestDeep text-goldLight text-[10px] font-bold hover:bg-forest cursor-pointer">+500g</button>
+                              </>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded bg-amber-100 text-amber-800 text-[10px] font-bold"><Icon name="lock" size={11} /> Locked</span>
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
-            ) : (
+            )}
+
+            {view === 'gallery' && (
               <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {filtered.map(p => (
-                  <div key={p.id} className="strict-card overflow-hidden">
-                    <div className="h-44 relative bg-sage">
-                      <img src={asset(p.image)} className="w-full h-full object-cover" />
-                      <span className="absolute top-2.5 left-2.5 bg-forestDeep text-goldLight mono text-[10px] px-2 py-0.5 rounded font-bold">{p.sku}</span>
-                      <span className="absolute bottom-2.5 right-2.5 bg-white/95 text-forestDeep text-[10px] px-2 py-0.5 rounded font-bold">MOQ {p.b2bMoq || 2}</span>
-                    </div>
-                    <div className="p-4">
-                      <div className="flex justify-between items-start"><h3 className="display text-2xl font-bold text-forestDeep">{p.name}</h3><span className="text-[10px] font-bold text-goldDark">{p.b2bPlatingColor}</span></div>
-                      <p className="text-[11px] text-slateInk mt-1">{p.pairingTip}</p>
-                      <div className="grid grid-cols-3 gap-1.5 mt-4 text-center">
-                        {['150g', '500g', '1kg'].map(pk => (
-                          <button key={pk} onClick={() => addTray(p, pk)} className="p-2 rounded border border-forestDeep/15 bg-ivory hover:border-forestDeep cursor-pointer">
-                            <div className="mono text-[9px] text-slateInk uppercase">{pk}</div>
-                            <div className="mono text-xs font-bold text-forestDeep">₹{getPackPrice(p, pk)}</div>
-                          </button>
-                        ))}
+                {filtered.map(p => {
+                  const sav = getSavingsPct(p);
+                  return (
+                    <div key={p.id} className="strict-card overflow-hidden">
+                      <div className="h-44 relative bg-sage">
+                        <img src={asset(p.image)} className="w-full h-full object-cover" />
+                        <span className="absolute top-2.5 left-2.5 bg-forestDeep text-goldLight mono text-[10px] px-2 py-0.5 rounded font-bold">{p.sku}</span>
+                        <span className="absolute top-2.5 right-2.5 bg-leaf text-forestDeep mono text-[10px] px-2 py-0.5 rounded font-bold">Save {sav}%</span>
+                        <span className="absolute bottom-2.5 right-2.5 bg-white/95 text-forestDeep text-[10px] px-2 py-0.5 rounded font-bold">MOQ {p.b2bMoq || 2}</span>
+                      </div>
+                      <div className="p-4">
+                        <div className="flex justify-between items-start"><h3 className="display text-2xl font-bold text-forestDeep">{p.name}</h3><span className="text-[10px] font-bold text-goldDark">{p.b2bPlatingColor}</span></div>
+                        <p className="text-[11px] text-slateInk mt-1">{p.pairingTip}</p>
+                        <div className="mt-3 p-2.5 rounded bg-ivory border border-forestDeep/10 flex justify-between text-[10px] mono">
+                          <span className="text-slateInk">Retail: 40g ₹{p.price40} • 80g ₹{p.price80}</span>
+                          <span className="text-slateInk line-through">150g ₹{getRetail150(p)}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1.5 mt-2.5 text-center">
+                          {['150g', '500g', '1kg'].map(pk => (
+                            <button key={pk} onClick={() => addTray(p, pk)} className={`p-2 rounded border text-center cursor-pointer ${isApproved ? 'border-forestDeep/15 bg-white hover:border-forestDeep' : 'border-forestDeep/10 bg-ivory opacity-75'}`}>
+                              <div className="mono text-[9px] text-slateInk uppercase">{pk}</div>
+                              <div className="mono text-xs font-bold text-forestDeep">₹{getPackPrice(p, pk)}</div>
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
+              </div>
+            )}
+
+            {view === 'express' && (
+              <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                {filtered.map(p => {
+                  const key = `${p.id}_150g`;
+                  const curQty = orderLines.find(l => l.key === key)?.qty || 0;
+                  const sav = getSavingsPct(p);
+                  return (
+                    <div key={p.id} className="strict-card p-3.5 flex flex-col justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <img src={asset(p.image)} className="w-12 h-12 rounded object-cover border border-forestDeep/10 shrink-0" />
+                        <div className="min-w-0 flex-1">
+                          <div className="font-bold text-xs text-forestDeep truncate">{p.name}</div>
+                          <div className="mono text-[10px] text-slateInk">{p.sku} • MOQ {p.b2bMoq || 2}</div>
+                          <div className="mono text-[10px] text-botanical font-bold mt-0.5">Save {sav}% vs Retail</div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] mono bg-ivory px-2.5 py-1.5 rounded flex justify-between">
+                        <span className="text-slateInk line-through">MRP ₹{getRetail150(p)}</span>
+                        <span className="font-bold text-forestDeep">B2B ₹{getPackPrice(p, '150g')}</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="mono text-[10px] text-slateInk">150g Tray</span>
+                        {isApproved ? (
+                          <div className="flex items-center gap-1.5">
+                            <button onClick={() => stepExpress(p, '150g', -1)} className="w-7 h-7 rounded border bg-ivory font-bold cursor-pointer">-</button>
+                            <span className="mono text-xs font-bold w-6 text-center">{curQty}</span>
+                            <button onClick={() => stepExpress(p, '150g', curQty === 0 ? (p.b2bMoq || 2) : 1)} className="w-7 h-7 rounded bg-forestDeep text-goldLight font-bold cursor-pointer">+</button>
+                          </div>
+                        ) : (
+                          <span className="text-[10px] font-bold text-amber-800">Approval req.</span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </section>
 
           {/* Direct Quote / Sample Request Form */}
-          <B2bQuoteForm settings={settings} partner={partner} orderLines={orderLines} discountPct={discountPct} finalEstimate={finalEstimate} schedule={schedule} setSchedule={setSchedule} notify={notify} onSubmitted={() => setOrderLines([])} />
+          <B2bQuoteForm settings={settings} partner={partner} isApproved={isApproved} orderLines={orderLines} discountPct={discountPct} finalEstimate={finalEstimate} schedule={schedule} setSchedule={setSchedule} notify={notify} onSubmitted={() => setOrderLines([])} />
 
           {/* Partner Quotes Tracker (if logged in) */}
           {partner && (
@@ -370,7 +541,7 @@
             </section>
           )}
 
-          {/* Footer (ZERO Admin link!) */}
+          {/* Footer */}
           <footer className="bg-forestDeep text-white border-t border-gold/30 px-6 py-12 mt-8">
             <div className="max-w-7xl mx-auto flex flex-col md:flex-row justify-between gap-6 text-xs text-white/65">
               <div>
@@ -387,8 +558,8 @@
 
           {/* Modals */}
           {drawerOpen && <RfqDrawer lines={orderLines} setLines={setOrderLines} schedule={schedule} setSchedule={setSchedule} raw={rawSubtotal} pct={discountPct} total={finalEstimate} close={() => setDrawerOpen(false)} goQuote={() => { setDrawerOpen(false); location.hash = '#quote'; }} />}
-          {authOpen && <PartnerAuthModal dbMode={dbMode} partner={partner} close={() => setAuthOpen(false)} onLogin={onPartnerLogin} onLogout={async () => { await DB.signOutGoogle(); setPartner(null); DB.set(DB.KEYS.currentB2b, null); setAuthOpen(false); }} />}
-          {quizOpen && <B2bMenuQuiz products={wholesaleProducts} partner={partner} close={() => setQuizOpen(false)} applyBundle={(items) => { items.forEach(p => addTray(p, '150g', p.b2bMoq || 2)); setDrawerOpen(true); }} notify={notify} />}
+          {authOpen && <PartnerAuthModal dbMode={dbMode} partner={partner} view={view} close={() => setAuthOpen(false)} onLogin={onPartnerLogin} onLogout={async () => { await DB.signOutGoogle(); setPartner(null); DB.set(DB.KEYS.currentB2b, null); setAuthOpen(false); }} />}
+          {quizOpen && <B2bMenuQuiz products={wholesaleProducts} partner={partner} close={() => setQuizOpen(false)} applyBundle={(items) => { if (!isApproved) { notify('Approval required to build wholesale RFQ. Request a sample flight instead.'); return; } items.forEach(p => addTray(p, '150g', p.b2bMoq || 2)); setDrawerOpen(true); }} notify={notify} />}
           {botOpen && <ChefDeskBot products={wholesaleProducts} settings={settings} partner={partner} close={() => setBotOpen(false)} addTray={addTray} openQuiz={() => { setBotOpen(false); setQuizOpen(true); }} />}
 
           {toast && <div className="fixed bottom-5 right-5 z-[200] bg-forestDeep text-goldLight border border-gold/40 px-4 py-2.5 rounded text-xs font-bold shadow-2xl">{toast}</div>}
@@ -396,12 +567,12 @@
       );
     }
 
-    function B2bQuoteForm({ settings, partner, orderLines, discountPct, finalEstimate, schedule, setSchedule, notify, onSubmitted }) {
-      const [form, setForm] = useState({ businessName: partner?.businessName || '', contactName: partner?.name || '', phone: partner?.phone || '', email: partner?.email || '', cuisine: 'Café & Brunch', type: 'Standing Order Quote', notes: '' });
+    function B2bQuoteForm({ settings, partner, isApproved, orderLines, discountPct, finalEstimate, schedule, setSchedule, notify, onSubmitted }) {
+      const [form, setForm] = useState({ businessName: partner?.businessName || '', contactName: partner?.name || '', phone: partner?.phone || '', email: partner?.email || '', cuisine: partner?.businessType || 'Café & Brunch', type: isApproved ? 'Standing Order Quote' : 'Free Sample Flight', notes: '' });
       const [doneId, setDoneId] = useState(null);
 
       useEffect(() => {
-        if (partner) setForm(f => ({ ...f, businessName: partner.businessName || f.businessName, contactName: partner.name || f.contactName, phone: partner.phone || f.phone, email: partner.email || f.email }));
+        if (partner) setForm(f => ({ ...f, businessName: partner.businessName || f.businessName, contactName: partner.name || f.contactName, phone: partner.phone || f.phone, email: partner.email || f.email, cuisine: partner.businessType || f.cuisine }));
       }, [partner]);
 
       const submit = (e) => {
@@ -409,13 +580,20 @@
         if (!form.businessName.trim() || !form.phone.trim()) return;
         const created = DB.recordB2bQuote({
           ...form,
+          type: isApproved ? form.type : 'Free Sample Flight',
           schedule,
           items: orderLines.map(l => ({ name: l.p.name, pack: l.pack, qty: l.qty, unitPrice: l.unitPrice })),
           discountPct,
           estimatedTotal: finalEstimate
         });
+        DB.recordActivity({
+          portal: 'b2b',
+          actor: form.businessName,
+          action: isApproved ? 'RFQ Submitted' : 'Sample Flight Requested',
+          detail: `${created.id} • ₹${finalEstimate} (${orderLines.length} lines)`
+        });
         setDoneId(created.id);
-        notify(`RFQ ${created.id} logged to B2B Admin!`);
+        notify(`Reference ${created.id} logged to B2B Admin!`);
         onSubmitted();
       };
 
@@ -424,11 +602,11 @@
           <form onSubmit={submit} className="strict-card p-6 md:p-10 grid lg:grid-cols-[0.9fr_1.1fr] gap-8">
             <div>
               <div className="mono text-[10px] uppercase tracking-[0.22em] text-goldDark font-bold">Wholesale Desk</div>
-              <h2 className="display text-3xl md:text-4xl font-bold text-forestDeep mt-1">Request Quote or Sample Flight</h2>
+              <h2 className="display text-3xl md:text-4xl font-bold text-forestDeep mt-1">{isApproved ? 'Submit Standing Order Quote' : 'Request Sample Flight'}</h2>
               <p className="text-xs text-slateInk mt-3 leading-relaxed">{settings.samplePolicy}</p>
               <div className="mt-5 p-4 rounded bg-ivory border border-forestDeep/10 text-xs space-y-1.5">
                 <div><strong>Current RFQ Items:</strong> <span className="mono">{orderLines.length} lines ({orderLines.reduce((s, l) => s + l.qty, 0)} trays)</span></div>
-                <div><strong>Volume Discount:</strong> <span className="mono text-botanical">{discountPct}%</span></div>
+                <div><strong>Unlocked Discount:</strong> <span className="mono text-botanical">{discountPct}%</span></div>
                 <div><strong>Est. Weekly Value:</strong> <span className="mono font-bold text-forestDeep">₹{finalEstimate}</span></div>
                 <div><strong>Delivery Cutoff:</strong> {settings.deliveryCutoff}</div>
               </div>
@@ -450,13 +628,13 @@
                 <select value={schedule} onChange={e => setSchedule(e.target.value)} className="strict-input px-3 py-2.5 text-xs font-semibold">
                   {['Mon / Thu', 'Tue / Fri', 'Mon / Wed / Fri', 'Once Weekly', 'One-Time Sample'].map(s => <option key={s}>{s}</option>)}
                 </select>
-                <select value={form.type} onChange={e => setForm({ ...form, type: e.target.value })} className="strict-input px-3 py-2.5 text-xs font-semibold">
+                <select disabled={!isApproved} value={isApproved ? form.type : 'Free Sample Flight'} onChange={e => setForm({ ...form, type: e.target.value })} className="strict-input px-3 py-2.5 text-xs font-semibold disabled:opacity-60">
                   {['Standing Order Quote', 'Free Sample Flight', 'Custom Crop Sowing', 'Corporate Event'].map(t => <option key={t}>{t}</option>)}
                 </select>
               </div>
               <textarea rows="3" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Specify delivery area, kitchen drop time, GST details or custom cultivars…" className="w-full strict-input p-3.5 text-xs"></textarea>
               <button type="submit" className="w-full bg-forestDeep text-white rounded py-3 text-xs font-bold uppercase tracking-wider hover:bg-forest cursor-pointer">
-                Submit Commercial Request →
+                {isApproved ? 'Submit Commercial Request →' : 'Request Sample Flight (Pending Approval) →'}
               </button>
             </div>
           </form>
@@ -498,34 +676,47 @@
       );
     }
 
-    function PartnerAuthModal({ dbMode, partner, close, onLogin, onLogout }) {
-      const [form, setForm] = useState({ businessName: '', name: '', email: '', phone: '', city: 'Indiranagar, Bangalore' });
+    function PartnerAuthModal({ dbMode, partner, view, close, onLogin, onLogout }) {
+      const [form, setForm] = useState({ businessName: '', name: '', email: '', phone: '', businessType: 'Café & Brunch', estWeeklyVolume: '10–15 trays / week', city: 'Indiranagar, Bangalore', notes: '' });
       const [err, setErr] = useState('');
       const handleGoogle = async () => {
         const res = await DB.signInWithGoogle();
-        if (res.ok) onLogin({ ...res.user, businessName: form.businessName || res.user.name, city: form.city });
+        if (res.ok) onLogin({ ...res.user, businessName: form.businessName || res.user.name, city: form.city, businessType: form.businessType, estWeeklyVolume: form.estWeeklyVolume });
         else setErr(res.reason);
       };
       const submit = (e) => {
         e.preventDefault();
-        if (!form.businessName.trim() || !form.email.trim()) return;
-        onLogin({ uid: 'b2b_' + form.email.toLowerCase(), ...form, provider: 'partner_profile' });
+        if (!form.businessName.trim() || !form.name.trim() || !form.email.trim()) return setErr('Business name, contact name, and email are required.');
+        onLogin({ ...form, template: view, provider: 'partner_registration' });
       };
       return (
         <div className="fixed inset-0 z-[150] modal-bg flex items-center justify-center p-4" onClick={close}>
-          <div className="strict-card max-w-md w-full p-7 shadow-2xl relative" onClick={e => e.stopPropagation()}>
+          <div className="strict-card max-w-lg w-full p-7 shadow-2xl relative" onClick={e => e.stopPropagation()}>
             <button onClick={close} className="absolute top-4 right-4 w-8 h-8 rounded hover:bg-ivory grid place-items-center cursor-pointer"><Icon name="x" size={16} /></button>
             {partner ? (
               <div className="space-y-4">
-                <div className="mono text-[10px] uppercase text-goldDark font-bold">Signed-in Kitchen Partner</div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="mono text-[10px] uppercase text-goldDark font-bold">Partner Account</span>
+                  <span className={`px-2 py-0.5 rounded mono text-[10px] uppercase font-bold ${partner.approvalStatus === 'Approved' ? 'bg-botanical text-white' : 'bg-amber-100 text-amber-900'}`}>
+                    {partner.approvalStatus || 'Pending'}
+                  </span>
+                </div>
                 <h3 className="display text-2xl font-bold text-forestDeep">{partner.businessName}</h3>
-                <div className="text-xs text-slateInk">{partner.name} • {partner.email} • {partner.phone}</div>
-                <button onClick={onLogout} className="w-full py-2.5 rounded border border-red-200 text-red-600 text-xs font-bold cursor-pointer">Sign Out</button>
+                <div className="p-3.5 rounded bg-ivory border border-forestDeep/10 text-xs space-y-1 text-slateInk">
+                  <div><strong>Buyer:</strong> {partner.name}</div>
+                  <div><strong>Email:</strong> {partner.email} • <strong>Phone:</strong> {partner.phone || '—'}</div>
+                  <div><strong>Type:</strong> {partner.businessType} • <strong>Est. Volume:</strong> {partner.estWeeklyVolume}</div>
+                  <div><strong>City:</strong> {partner.city}</div>
+                  {partner.approvalStatus === 'Approved' && <div className="text-botanical font-bold">Unlocked Tier Floor Discount: {partner.approvedTierPct || 5}% off</div>}
+                  {partner.adminNote && <div className="italic text-forestDeep">Admin note: {partner.adminNote}</div>}
+                </div>
+                <button onClick={onLogout} className="w-full py-2.5 rounded border border-red-200 text-red-600 text-xs font-bold cursor-pointer hover:bg-red-50">Sign Out</button>
               </div>
             ) : (
               <form onSubmit={submit} className="space-y-3">
-                <div className="mono text-[10px] uppercase text-goldDark font-bold">Hospitality Client Access</div>
-                <h3 className="display text-2xl font-bold text-forestDeep">Partner Sign In</h3>
+                <div className="mono text-[10px] uppercase text-goldDark font-bold">Hospitality Onboarding</div>
+                <h3 className="display text-2xl font-bold text-forestDeep">Register / Partner Sign In</h3>
+                <p className="text-[11px] text-slateInk leading-relaxed">New partner accounts enter <strong>Pending Admin Approval</strong> so wholesale access is reviewed before standing orders open.</p>
                 {err && <div className="p-2.5 rounded bg-red-50 text-red-700 text-xs">{err}</div>}
                 {dbMode === 'firebase' ? (
                   <button type="button" onClick={handleGoogle} className="w-full py-3 rounded bg-forestDeep text-goldLight text-xs font-bold hover:bg-forest cursor-pointer">
@@ -533,11 +724,21 @@
                   </button>
                 ) : (
                   <>
-                    <input required value={form.businessName} onChange={e => setForm({ ...form, businessName: e.target.value })} placeholder="Restaurant / Café Name *" className="w-full strict-input px-3.5 py-2.5 text-xs" />
-                    <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Chef / Buyer Name *" className="w-full strict-input px-3.5 py-2.5 text-xs" />
-                    <input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="Business Email *" className="w-full strict-input px-3.5 py-2.5 text-xs" />
-                    <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="WhatsApp / Mobile" className="w-full strict-input px-3.5 py-2.5 text-xs mono" />
-                    <button type="submit" className="w-full bg-forestDeep text-white rounded py-3 text-xs font-bold cursor-pointer">Enter Partner Portal →</button>
+                    <div className="grid sm:grid-cols-2 gap-2.5">
+                      <input required value={form.businessName} onChange={e => setForm({ ...form, businessName: e.target.value })} placeholder="Restaurant / Café Name *" className="strict-input px-3.5 py-2.5 text-xs" />
+                      <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Chef / Buyer Name *" className="strict-input px-3.5 py-2.5 text-xs" />
+                      <input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="Business Email *" className="strict-input px-3.5 py-2.5 text-xs" />
+                      <input value={form.phone} onChange={e => setForm({ ...form, phone: e.target.value })} placeholder="WhatsApp / Mobile" className="strict-input px-3.5 py-2.5 text-xs mono" />
+                      <select value={form.businessType} onChange={e => setForm({ ...form, businessType: e.target.value })} className="strict-input px-3 py-2.5 text-xs font-semibold">
+                        {['Café & Brunch', 'Fine Dining', 'Cloud Kitchen', 'Asian & Poke', 'Wellness Bar', 'Hotel / Catering'].map(x => <option key={x}>{x}</option>)}
+                      </select>
+                      <select value={form.estWeeklyVolume} onChange={e => setForm({ ...form, estWeeklyVolume: e.target.value })} className="strict-input px-3 py-2.5 text-xs font-semibold">
+                        {['5–10 trays / week', '10–15 trays / week', '15–25 trays / week', '25+ trays / week'].map(x => <option key={x}>{x}</option>)}
+                      </select>
+                    </div>
+                    <input value={form.city} onChange={e => setForm({ ...form, city: e.target.value })} placeholder="Area / City" className="w-full strict-input px-3.5 py-2.5 text-xs" />
+                    <input value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Optional menu notes or sample request" className="w-full strict-input px-3.5 py-2.5 text-xs" />
+                    <button type="submit" className="w-full gold-btn py-3 text-xs cursor-pointer">Submit Registration / Sign In →</button>
                   </>
                 )}
               </form>
