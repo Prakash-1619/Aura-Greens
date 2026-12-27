@@ -1,0 +1,319 @@
+rules_version = '2';
+
+// Assumed Data Model (GoAura v3 Multi-Portal):
+// - products/{productId}: retail + wholesale cultivar specs (strict hasOnly + type/size bounds)
+// - categories/{categoryId}: storefront taxonomy (strict hasOnly + bounds)
+// - settings/{docId}: docId in ['customer', 'b2b', 'faqs', 'plans'] (admin-only writes, bounded maps)
+// - users/{uid}: owner-only private PII profile (uid, name, role in ['customer','b2b'], optional email matching verified token)
+// - sessions/{sessionId}: ownerUid, portal in ['customer','b2b'], tracking metadata (strict hasOnly)
+// - orders/{orderId}: ownerUid, client estimate marked isEstimateOnly == true until server/admin confirmation
+// - b2b_quotes/{quoteId}: ownerUid, RFQ request with bounded discountPct (<=25) & estimatedTotal (<=10M)
+// - quiz_results/{quizId}: ownerUid, portal, archetype, bounded recommended list & answers map
+// - chat_logs/{threadId}: ownerUid, portal, bounded messages list (<=40)
+// - inquiries/{inquiryId}: ownerUid, portal, bounded name/contact/message, status == 'New' on create
+//
+// Access Matrix:
+// - products / categories / settings: get/list: isAuthenticated(); create/update/delete: isAdmin()
+// - users/{uid}: get: isOwner(uid) || isAdmin(); list: isAdmin(); create: isOwner(uid); update: isAdmin() || isOwner(uid) (uid, role, createdAt immutable); delete: isAdmin()
+// - sessions / orders / b2b_quotes / quiz_results / chat_logs / inquiries:
+//     get: isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid)
+//     list: isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid)
+//     create: isAuthenticated() && request.resource.data.ownerUid == request.auth.uid && isValidX(...)
+//     update: isAdmin() (plus owner self-update on sessions & chat_logs with immutable ownership fields)
+//     delete: isAdmin()
+// Note: Client order totals & B2B estimates are unverified estimates until admin or server Admin SDK confirmation.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() { return request.auth != null; }
+    function isOwner(userId) { return isAuthenticated() && request.auth.uid == userId; }
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email', '') == 'poojariprakash88@gmail.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+    function isStr(v, maxLen) { return v is string && v.size() <= maxLen; }
+    function isOptStr(d, k, maxLen) { return !(k in d) || (d[k] is string && d[k].size() <= maxLen); }
+    function isOptNum(d, k, minV, maxV) { return !(k in d) || (d[k] is number && d[k] >= minV && d[k] <= maxV); }
+    function isOptBool(d, k) { return !(k in d) || d[k] is bool; }
+    function isOptList(d, k, maxLen) { return !(k in d) || (d[k] is list && d[k].size() <= maxLen); }
+    function isValidEmail(email) {
+      return email is string && email.size() <= 320 && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+    function isOptEmail(d, k) { return !(k in d) || d[k] == '' || isValidEmail(d[k]); }
+    function isOptTime(d, k) { return !(k in d) || d[k] is timestamp || (d[k] is string && d[k].size() <= 64); }
+
+    function isValidProduct(d) {
+      return d.keys().hasAll(['name', 'category', 'price40', 'price80'])
+        && d.keys().hasOnly([
+          'id', 'sku', 'name', 'tagline', 'category', 'taste', 'texture', 'intensity',
+          'badge', 'featured', 'order', 'price40', 'price80', 'price150', 'mrp40',
+          'inStock', 'b2bEnabled', 'b2bMoq', 'b2bPrice150', 'b2bPrice500', 'b2bPrice1kg',
+          'b2bLeadDays', 'b2bPlatingColor', 'harvestDays', 'shelfLife', 'medium',
+          'image', 'cardImage', 'sulforaphane', 'vitaminC', 'keyBenefit',
+          'bodySystems', 'uses', 'pairingTip', 'storageNote', 'tags', 'description', 'updatedAt'
+        ])
+        && isStr(d.name, 120) && d.name.size() >= 1
+        && isStr(d.category, 80) && d.category.size() >= 1
+        && d.price40 is number && d.price40 >= 0 && d.price40 <= 100000
+        && d.price80 is number && d.price80 >= 0 && d.price80 <= 100000
+        && isOptStr(d, 'id', 80) && isOptStr(d, 'sku', 40) && isOptStr(d, 'tagline', 160)
+        && isOptStr(d, 'taste', 100) && isOptStr(d, 'texture', 100) && isOptStr(d, 'badge', 60)
+        && isOptStr(d, 'b2bPlatingColor', 80) && isOptStr(d, 'harvestDays', 60) && isOptStr(d, 'shelfLife', 60)
+        && isOptStr(d, 'medium', 120) && isOptStr(d, 'image', 2048) && isOptStr(d, 'cardImage', 2048)
+        && isOptStr(d, 'sulforaphane', 120) && isOptStr(d, 'vitaminC', 80) && isOptStr(d, 'keyBenefit', 300)
+        && isOptStr(d, 'pairingTip', 400) && isOptStr(d, 'storageNote', 400) && isOptStr(d, 'description', 2000)
+        && isOptNum(d, 'intensity', 1, 5) && isOptNum(d, 'order', 0, 10000)
+        && isOptNum(d, 'price150', 0, 200000) && isOptNum(d, 'mrp40', 0, 100000)
+        && isOptNum(d, 'b2bMoq', 1, 1000) && isOptNum(d, 'b2bPrice150', 0, 200000)
+        && isOptNum(d, 'b2bPrice500', 0, 500000) && isOptNum(d, 'b2bPrice1kg', 0, 1000000)
+        && isOptNum(d, 'b2bLeadDays', 1, 90)
+        && isOptBool(d, 'inStock') && isOptBool(d, 'featured') && isOptBool(d, 'b2bEnabled')
+        && isOptList(d, 'bodySystems', 15) && isOptList(d, 'uses', 15) && isOptList(d, 'tags', 25)
+        && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidCategory(d) {
+      return d.keys().hasAll(['name'])
+        && d.keys().hasOnly(['id', 'name', 'description', 'icon', 'accent', 'visible', 'featured', 'order', 'updatedAt'])
+        && isStr(d.name, 80) && d.name.size() >= 1
+        && isOptStr(d, 'id', 80) && isOptStr(d, 'description', 400)
+        && isOptStr(d, 'icon', 40) && isOptStr(d, 'accent', 32)
+        && isOptBool(d, 'visible') && isOptBool(d, 'featured')
+        && isOptNum(d, 'order', 0, 1000) && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidUser(d) {
+      return d.keys().hasAll(['uid', 'name', 'role'])
+        && d.keys().hasOnly(['uid', 'name', 'email', 'phone', 'role', 'location', 'businessName', 'createdAt', 'updatedAt', 'lastLogin', 'loginCount'])
+        && isStr(d.uid, 128) && isStr(d.name, 120) && d.name.size() >= 1
+        && d.role in ['customer', 'b2b']
+        && isOptEmail(d, 'email')
+        && (isAdmin() || !('email' in d) || d.email == '' || (request.auth.token.get('email_verified', false) == true && d.email == request.auth.token.get('email', '')))
+        && isOptStr(d, 'phone', 32) && isOptStr(d, 'location', 200) && isOptStr(d, 'businessName', 160)
+        && isOptTime(d, 'createdAt') && isOptTime(d, 'updatedAt') && isOptTime(d, 'lastLogin')
+        && (!('loginCount' in d) || (d.loginCount is int && d.loginCount >= 1 && d.loginCount <= 1000000));
+    }
+
+    function isValidSession(d) {
+      return d.keys().hasAll(['ownerUid', 'portal'])
+        && d.keys().hasOnly([
+          'id', 'ownerUid', 'portal', 'userKey', 'name', 'email', 'phone',
+          'businessName', 'location', 'provider', 'device', 'firstSeen',
+          'lastActive', 'lastActiveDisplay', 'loginCount', 'eventCount',
+          'pages', 'lastEvent', 'updatedAt'
+        ])
+        && isStr(d.ownerUid, 128) && d.portal in ['customer', 'b2b']
+        && isOptStr(d, 'id', 100) && isOptStr(d, 'userKey', 160) && isOptStr(d, 'name', 120)
+        && isOptEmail(d, 'email') && isOptStr(d, 'phone', 32) && isOptStr(d, 'businessName', 160)
+        && isOptStr(d, 'location', 200) && isOptStr(d, 'provider', 40) && isOptStr(d, 'device', 40)
+        && isOptStr(d, 'lastEvent', 40) && isOptStr(d, 'lastActiveDisplay', 64)
+        && isOptTime(d, 'firstSeen') && isOptTime(d, 'lastActive') && isOptTime(d, 'updatedAt')
+        && (!('loginCount' in d) || (d.loginCount is int && d.loginCount >= 1 && d.loginCount <= 1000000))
+        && (!('eventCount' in d) || (d.eventCount is int && d.eventCount >= 1 && d.eventCount <= 1000000))
+        && isOptList(d, 'pages', 50);
+    }
+
+    function isValidOrder(d) {
+      return d.keys().hasAll(['ownerUid', 'items', 'total', 'status', 'isEstimateOnly'])
+        && d.keys().hasOnly([
+          'id', 'ownerUid', 'portal', 'customerName', 'customerPhone', 'customerEmail',
+          'location', 'items', 'total', 'isEstimateOnly', 'status', 'createdAt', 'createdIso', 'updatedAt'
+        ])
+        && isStr(d.ownerUid, 128) && isOptStr(d, 'id', 60)
+        && (!('portal' in d) || d.portal in ['customer', 'b2b'])
+        && isOptStr(d, 'customerName', 120) && isOptStr(d, 'customerPhone', 32)
+        && isOptEmail(d, 'customerEmail') && isOptStr(d, 'location', 200)
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 50
+        && d.total is number && d.total > 0 && d.total <= 1000000
+        && d.isEstimateOnly is bool
+        && d.status in ['Confirmed', 'Harvesting', 'Out for Delivery', 'Delivered', 'Cancelled']
+        && isOptTime(d, 'createdAt') && isOptTime(d, 'createdIso') && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidB2bQuote(d) {
+      return d.keys().hasAll(['ownerUid', 'businessName', 'status', 'isEstimateOnly'])
+        && d.keys().hasOnly([
+          'id', 'ownerUid', 'businessName', 'contactName', 'phone', 'email',
+          'cuisine', 'schedule', 'type', 'items', 'discountPct', 'estimatedTotal',
+          'isEstimateOnly', 'notes', 'status', 'createdAt', 'createdIso', 'updatedAt'
+        ])
+        && isStr(d.ownerUid, 128) && isOptStr(d, 'id', 60)
+        && isStr(d.businessName, 160) && d.businessName.size() >= 1
+        && isOptStr(d, 'contactName', 120) && isOptStr(d, 'phone', 32)
+        && isOptEmail(d, 'email') && isOptStr(d, 'cuisine', 80)
+        && isOptStr(d, 'schedule', 80) && isOptStr(d, 'type', 80)
+        && isOptList(d, 'items', 50)
+        && isOptNum(d, 'discountPct', 0, 25)
+        && isOptNum(d, 'estimatedTotal', 0, 10000000)
+        && d.isEstimateOnly is bool
+        && isOptStr(d, 'notes', 2000)
+        && d.status in ['New', 'Sample Sent', 'Quoted', 'Active Contract', 'Archived']
+        && isOptTime(d, 'createdAt') && isOptTime(d, 'createdIso') && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidQuiz(d) {
+      return d.keys().hasAll(['ownerUid', 'portal', 'archetype'])
+        && d.keys().hasOnly([
+          'id', 'ownerUid', 'portal', 'userName', 'userEmail', 'userPhone',
+          'archetype', 'matchPct', 'recommended', 'answers', 'createdAt', 'createdIso', 'updatedAt'
+        ])
+        && isStr(d.ownerUid, 128) && d.portal in ['customer', 'b2b']
+        && isOptStr(d, 'id', 80) && isOptStr(d, 'userName', 120)
+        && isOptEmail(d, 'userEmail') && isOptStr(d, 'userPhone', 32)
+        && isStr(d.archetype, 120) && d.archetype.size() >= 1 && isOptNum(d, 'matchPct', 0, 100)
+        && isOptList(d, 'recommended', 10)
+        && (!('answers' in d) || (d.answers is map && d.answers.size() <= 15))
+        && isOptTime(d, 'createdAt') && isOptTime(d, 'createdIso') && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidChat(d) {
+      return d.keys().hasAll(['ownerUid', 'portal', 'messages'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'portal', 'userName', 'userContact', 'businessName', 'messages', 'updatedAt'])
+        && isStr(d.ownerUid, 128) && d.portal in ['customer', 'b2b']
+        && isOptStr(d, 'id', 100) && isOptStr(d, 'userName', 120)
+        && isOptStr(d, 'userContact', 320) && isOptStr(d, 'businessName', 160)
+        && d.messages is list && d.messages.size() <= 40
+        && isOptTime(d, 'updatedAt');
+    }
+
+    function isValidInquiry(d) {
+      return d.keys().hasAll(['ownerUid', 'name', 'message', 'status'])
+        && d.keys().hasOnly(['id', 'ownerUid', 'portal', 'name', 'phone', 'email', 'type', 'message', 'status', 'createdAt', 'updatedAt'])
+        && isStr(d.ownerUid, 128) && isOptStr(d, 'id', 80)
+        && (!('portal' in d) || d.portal in ['customer', 'b2b'])
+        && isStr(d.name, 120) && d.name.size() >= 1
+        && isOptStr(d, 'phone', 32) && isOptEmail(d, 'email') && isOptStr(d, 'type', 80)
+        && isStr(d.message, 2000) && d.message.size() >= 1
+        && d.status in ['New', 'Replied', 'Closed']
+        && isOptTime(d, 'createdAt') && isOptTime(d, 'updatedAt');
+    }
+
+    match /products/{productId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidProduct(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /categories/{categoryId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCategory(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    match /settings/{docId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin()
+        && docId in ['customer', 'b2b', 'faqs', 'plans']
+        && request.resource.data.keys().size() <= 50;
+      allow delete: if isAdmin();
+    }
+
+    match /users/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role == 'customer'
+        && (!('loginCount' in request.resource.data) || request.resource.data.loginCount == 1)
+        && isValidUser(request.resource.data);
+      allow update: if isValidUser(request.resource.data) && (
+        isAdmin() || (
+          isOwner(uid)
+          && areImmutableFieldsUnchanged(['uid', 'role', 'createdAt'])
+          && (!('loginCount' in resource.data) || ('loginCount' in request.resource.data))
+          && (!('loginCount' in request.resource.data) || (
+            request.resource.data.loginCount >= resource.data.get('loginCount', 1)
+            && request.resource.data.loginCount <= resource.data.get('loginCount', 0) + 1
+          ))
+        )
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /sessions/{sessionId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && sessionId == request.resource.data.portal + '_' + request.auth.uid
+        && (!('loginCount' in request.resource.data) || request.resource.data.loginCount == 1)
+        && (!('eventCount' in request.resource.data) || request.resource.data.eventCount == 1)
+        && isValidSession(request.resource.data);
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid
+        && areImmutableFieldsUnchanged(['id', 'ownerUid', 'portal', 'userKey', 'firstSeen'])
+        && (!('loginCount' in request.resource.data) || (
+          request.resource.data.loginCount >= resource.data.get('loginCount', 1)
+          && request.resource.data.loginCount <= resource.data.get('loginCount', 0) + 1
+        ))
+        && (!('eventCount' in request.resource.data) || (
+          request.resource.data.eventCount >= resource.data.get('eventCount', 1)
+          && request.resource.data.eventCount <= resource.data.get('eventCount', 0) + 1
+        ))
+        && isValidSession(request.resource.data)
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'Confirmed'
+        && request.resource.data.isEstimateOnly == true
+        && isValidOrder(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /b2b_quotes/{quoteId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'New'
+        && request.resource.data.isEstimateOnly == true
+        && isValidB2bQuote(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /quiz_results/{quizId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.ownerUid == request.auth.uid && isValidQuiz(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /chat_logs/{threadId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated() && request.resource.data.ownerUid == request.auth.uid && isValidChat(request.resource.data);
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid
+        && areImmutableFieldsUnchanged(['id', 'ownerUid', 'portal'])
+        && isValidChat(request.resource.data)
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /inquiries/{inquiryId} {
+      allow get: if isAdmin() || (isAuthenticated() && ('ownerUid' in resource.data) && resource.data.ownerUid == request.auth.uid);
+      allow list: if isAdmin() || (isAuthenticated() && resource.data.ownerUid == request.auth.uid);
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.status == 'New'
+        && isValidInquiry(request.resource.data);
+      allow update, delete: if isAdmin();
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

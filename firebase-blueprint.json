@@ -1,0 +1,76 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Shared microgreen cultivar supporting both retail Customer packs and B2B wholesale tier pricing.",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "price40": { "type": "number" },
+        "price80": { "type": "number" },
+        "b2bEnabled": { "type": "boolean" },
+        "b2bMoq": { "type": "number" },
+        "b2bPrice150": { "type": "number" },
+        "b2bPrice500": { "type": "number" },
+        "b2bPrice1kg": { "type": "number" },
+        "b2bLeadDays": { "type": "number" },
+        "b2bPlatingColor": { "type": "string" },
+        "inStock": { "type": "boolean" }
+      },
+      "required": ["name", "category", "price40", "price80"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Customer or B2B partner account profile with login tracking.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "name": { "type": "string" },
+        "email": { "type": "string" },
+        "phone": { "type": "string" },
+        "role": { "type": "string", "enum": ["customer", "b2b"] },
+        "businessName": { "type": "string" },
+        "location": { "type": "string" }
+      },
+      "required": ["uid", "name", "role"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer retail harvest order.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "items": { "type": "array" },
+        "total": { "type": "number" },
+        "status": { "type": "string", "enum": ["Confirmed", "Harvesting", "Out for Delivery", "Delivered", "Cancelled"] }
+      },
+      "required": ["ownerUid", "items", "total", "status"]
+    },
+    "B2bQuote": {
+      "title": "B2bQuote",
+      "description": "Hospitality / restaurant wholesale quote or sample flight request.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "businessName": { "type": "string" },
+        "status": { "type": "string", "enum": ["New", "Sample Sent", "Quoted", "Active Contract", "Archived"] },
+        "estimatedTotal": { "type": "number" }
+      },
+      "required": ["ownerUid", "businessName", "status"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": { "schema": "#/entities/Product", "description": "Catalog cultivars" },
+    "/categories/{categoryId}": { "schema": { "type": "object" }, "description": "Dynamic categories" },
+    "/settings/{docId}": { "schema": { "type": "object" }, "description": "Customer & B2B portal configuration" },
+    "/users/{uid}": { "schema": "#/entities/User", "description": "Private customer & partner profiles" },
+    "/sessions/{sessionId}": { "schema": { "type": "object" }, "description": "Login & navigation activity logs" },
+    "/orders/{orderId}": { "schema": "#/entities/Order", "description": "Customer retail orders" },
+    "/b2b_quotes/{quoteId}": { "schema": "#/entities/B2bQuote", "description": "B2B RFQ & standing order pipeline" },
+    "/quiz_results/{quizId}": { "schema": { "type": "object" }, "description": "Customer & B2B quiz completions" },
+    "/chat_logs/{threadId}": { "schema": { "type": "object" }, "description": "Broccy & Chef Desk chat logs" },
+    "/inquiries/{inquiryId}": { "schema": { "type": "object" }, "description": "Customer care inquiries" }
+  }
+}

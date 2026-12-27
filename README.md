@@ -1,61 +1,51 @@
 # 🌿 GoAura — Fuel Your Aura
-### Luxury Microgreens Storefront & Admin Studio Platform (Bangalore)
+### Multi-Portal Microgreens Platform (Customer • B2B Hospitality • Private Dual Admin)
 
-> Freshly harvested living microgreens grown sustainably in **HSR Layout, Bangalore**. Up to 40× more nutrient-dense, 100% chemical-free and pesticide-free.
+> Freshly harvested living microgreens grown sustainably in **HSR Layout, Bangalore**. Zero chemicals, zero pesticides, harvested within 6 hours of dispatch.
 
 ---
 
-## 🗂️ Versions & Branches
+## 🗂️ Branches & Versions
 
-| Branch | Entry File | Description |
+| Branch | Architecture | Description |
 | :--- | :--- | :--- |
-| **`main` (Current Default)** | **`index.html`** *(GoAura v2)* | Latest enhanced GoAura v2 portal promoted as the main `index.html` (ready for GitHub Pages / hosting out of the box). |
-| **`v2`** | `goaura_v2.html` *(and v1 `index.html`)* | Frozen copy of the v2 branch release where v2 lived as a separate `goaura_v2.html` file. |
-| **`v1`** | `index.html` *(+ `VERSION_1_SUMMARY.md`)* | Original first GoAura UI app kept completely intact for reference. |
+| **`main` & `v3` (Latest)** | **3 Separate Portals** (`/` • `/b2b` • `/admin-studio`) | Production-ready Vercel layout with **Glassy Customer Portal**, **Strict Architectural B2B Portal**, **Private Dual Admin Studio** (*Customer Admin* + *B2B Admin*), real-time DB layer (`shared/db.js`), Firebase Auth/Firestore wiring, `firestore.rules`, and `vercel.json`. |
+| **`v2`** | Single-file `goaura_v2.html` | Strict architectural luxury single-portal v2 snapshot. |
+| **`v1`** | Single-file `index.html` *(+ `VERSION_1_SUMMARY.md`)* | Original first GoAura UI app kept intact. |
 
 ---
 
-## ✨ What's New in GoAura v2 (`index.html` on `main`)
+## 🚪 The Three Portals (GoAura v3)
 
-- **Strict Architectural Luxury Aesthetic**: Crisp hairline borders, tabular numerals (`JetBrains Mono`), Playfair Display + DM Sans typography, and three live theme presets (*Emerald Estate*, *Midnight Conservatory*, *Warm Ivory Atelier*).
-- **Upgraded Admin Studio v2** (Left sidebar workspace, `aura_green` / `aura@0704`):
-  - **Overview & Completeness Audit**: Live KPI cards, category distribution chart, quick actions, and automatic flags for missing product details.
-  - **Dual-Mode Cataloger**: Edit items inside a rich 4-tab workbench (*Basics*, *Pricing*, *Nutrition*, *Media & Story* with farm gallery presets & image upload) **or** update pricing, categories, badges, stock, featured flags, and sort order inline via the **Bulk Table** view. Supports duplicate, undo delete, and CSV export.
-  - **Categories Manager**: Create, edit, reorder, hide/show, color-tag, and icon-tag categories. Products safely reassign on delete, and changes sync instantaneously across the hero, showcase, filters, and footer.
-  - **Portal Customizer**: Edit brand name, tagline, logo mode, color theme, corner strictness (*Sharp / Balanced / Soft*), announcement bar, hero copy/image, and toggle every homepage section on or off.
-  - **About Us, Plans & FAQ Editor**: Customize mission, origin story, founder quote, farm hub details, subscription discounts, and FAQs.
-  - **CRM & Inquiries**: Manage About Us / wholesale inquiries (`New`, `Contacted`, `Converted`, `Archived`) with 1-click WhatsApp reply, plus OTP customer sessions and CSV exports.
-  - **Data & Access**: Local credential editor, full portal JSON backup/import, and factory reset.
-- **Enhanced Storefront**:
-  - Dynamic **Shop by Category** showcase, **Gallery / Compact List / Spec Table** catalog modes, intensity & stock filters, and 40g / 80g / 150g Chef Tray pricing.
-  - Expanded **About Us** section at the bottom (and dedicated `About Us` tab) with mission, impact stats, cultivation hub card, FAQ accordion, and direct inquiry form wired to Admin CRM.
-  - Preserves **19-Page Field Notebook**, **Custom Tasting Box Builder** (with flavor balance meter & running total), **Green Advisor Quiz**, and **Broccy AI Concierge**.
+1. **Customer Interaction Portal** — `/` ([index.html](index.html))
+   - **Glassy Botanical Luxury** design (frosted translucent surfaces, soft rounded cards, ambient glow orbs).
+   - **Zero admin links, buttons, or login popups exposed.**
+   - Features: 4-step **Interactive Green Quiz** (saves Green Archetype), **Broccy AI Concierge Chatbot** (multi-turn, typing dots, inline add-to-basket, order tracker), dynamic categories, Tasting Box Builder, Subscriptions Club, 19-Page Field Notebook, Customer Account Drawer, and expanded About Us + FAQ + Inquiry Form.
+2. **B2B Hospitality & Wholesale Portal** — `/b2b` ([b2b/index.html](b2b/index.html))
+   - **Strict Architectural Luxury** design (dark emerald estate headers, hairline borders, `JetBrains Mono` tabular numerals).
+   - **Zero admin links, buttons, or login popups exposed.**
+   - Features: Wholesale Spec Sheet (MOQ, `150g` / `500g` / `1kg` tiers, lead times, plating colors), automatic volume discount RFQ Sheet (5% / 10% / 15%), **B2B Menu Pairing Quiz**, **Aura Chef Desk Bot**, Partner Login & Quote Tracker.
+3. **Private Dual Admin Studio** — `/admin-studio` ([admin/index.html](admin/index.html))
+   - Completely separated route (`noindex, nofollow`), **never linked from public portals**.
+   - **Zero hardcoded plaintext passwords**: uses Firebase Auth Google Sign-In allowlist when live, or a **SHA-256 hashed local passcode** created on first visit in local preview mode.
+   - Switch instantly between **Customer Portal Admin** (Retail Cataloger, Categories, Glassy UI Customizer, Orders Pipeline, Customer Logins, Quizzes & Bot Logs, Care Inquiries) and **B2B Portal Admin** (Wholesale Tier Cataloger, RFQ & Sample CRM, Partner Logins, Menu Quiz & Bot Logs, B2B Settings).
 
 ---
 
-## 🚀 Quick Start / Local Running
+## 🚀 Deploy & Connect Database
+
+See **[DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md)** for full instructions on:
+- Deploying on **Vercel** (`vercel.json` included)
+- Using **separate URLs / subdomains** (`shop.`, `b2b.`, `admin.`) instead of separate IPs
+- Connecting **Firebase Auth (Google Sign-In) + Cloud Firestore** (`shared/firebase-config.js` + `firestore.rules` + `firebase-blueprint.json`)
+
+---
+
+## 💻 Quick Local Preview
 
 ```bash
-python3 -m http.server 3000
+python3 -m http.server 4173
 ```
-
-- **Open GoAura v2 (Main)**: `http://localhost:3000/` (serves `index.html`)
-- **Open v1 Classic**: Switch to the `v1` branch and open `index.html`
-
----
-
-## 🔐 Admin Studio Credentials
-
-- **Access**: Click **`Admin Studio`** in the top navigation bar (or footer).
-- **Default Username**: `aura_green`
-- **Default Password**: `aura@0704`
-*(Editable inside **Admin Studio v2 → Data & Access**; stored in browser `localStorage` under `goaura_v2_*` keys so v1 data remains separate.)*
-
----
-
-## 📍 Brand & Cultivation Hub
-
-- **Location**: HSR Layout, Sector 2, Bangalore 560102, India
-- **WhatsApp**: `+91 9380252292`
-- **Instagram**: [`@goaura.greens`](https://instagram.com/goaura.greens)
-
+- Customer Portal: `http://localhost:4173/`
+- B2B Portal: `http://localhost:4173/b2b/`
+- Private Admin Studio: `http://localhost:4173/admin/`
