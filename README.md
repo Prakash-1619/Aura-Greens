@@ -31,7 +31,10 @@
 3. **Dual-Window Admin Studio** — `/admin/` ([admin/index.html](admin/index.html))
    - **3 Admin Templates**: *Executive Command*, *Dense Operations*, *Editorial Atelier*.
    - **Two Separate Tabs & Pop-Out Windows**: `Window 01: Customer Portal Admin` (`?window=customer`) and `Window 02: B2B Hospitality Admin` (`?window=b2b`).
-   - **Zero hardcoded plaintext passwords**: uses Firebase Auth Google Sign-In allowlist when live, or a **SHA-256 hashed local passcode** created on first visit (with in-app passcode rotation).
+   - **Multi-Admin RBAC**: Initial local Super Admin (`admin` / `admin@goaura.in`, default password `GoAura@2026` — hashed via SHA-256 on seed; change inside **Admin Users & Roles** or **Templates, DB & Security** before sharing!). Super Admins can create multiple admin accounts with scoped permissions (`Customer Admin`, `B2B Manager`, `Operations Admin`, `Super Admin`), reset passwords, disable/enable, or remove profiles. *(In Firebase mode, Google Sign-In allowlist is enforced.)*
+   - **Test Partner Accounts (Local Preview)**:
+     - *Approved*: `chef@verdantkitchen.example` (`Verdant Kitchen Bangalore`, 10% floor unlocked)
+     - *Pending*: `rohan@roasterykitchen.example` (`Indiranagar Roastery & Kitchen`, awaiting Admin approval)
    - Comprehensive tools: KPI Dashboards, Category Distribution chart, Live Activity Feed, Catalog Completeness Audit, Split Workbench + Bulk Spreadsheet Retail Cataloger, Image Presets & Local Upload, Category/FAQ/Plan CRUD, Orders + printable Packing Slips, Customer CRM (segments, loyalty, notes, session logs), **Partner Approvals Queue** (1-click Approve/Reject/Suspend with tier discount picker), Wholesale Margin % table, RFQ Pipeline + printable Commercial Quotes, Volume Tier Editor, and CSV/JSON exports.
 
 ---

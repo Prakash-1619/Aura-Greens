@@ -1562,7 +1562,31 @@
             {role === 'partner' && (
               <form onSubmit={submitPartner} className="mt-5 space-y-3.5">
                 <div className="p-3 rounded-xl bg-gold/15 border border-gold/35 text-[11px] text-forest leading-relaxed">
-                  <strong>Demo Approval Workflow:</strong> New partner registrations start as <strong>Pending Admin Approval</strong> (retail reference prices stay visible while wholesale ordering unlocks instantly once approved in Admin Studio).
+                  <strong>Approval Policy:</strong> New partners start as <strong>Pending Admin Approval</strong>. Only an Admin can approve, reject, or change tier discounts — partners cannot approve themselves.
+                </div>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      DB.registerB2bPartner({ businessName: 'Verdant Kitchen Bangalore', name: 'Chef Meera Nair', email: 'chef@verdantkitchen.example', phone: '9845001122', businessType: 'Fine Dining', city: 'Koramangala, Bangalore', template: b2bTpl });
+                      window.location.href = `./b2b/?template=${encodeURIComponent(b2bTpl)}`;
+                    }}
+                    className="p-2.5 rounded-xl bg-sage border border-botanical/30 text-left text-[10px] hover:bg-white cursor-pointer"
+                  >
+                    <div className="font-bold text-botanical">Test Approved Partner →</div>
+                    <div className="text-forest/70 truncate">chef@verdantkitchen.example</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      DB.registerB2bPartner({ businessName: 'Indiranagar Roastery & Kitchen', name: 'Chef Rohan Verma', email: 'rohan@roasterykitchen.example', phone: '9845112233', businessType: 'Café & Brunch', city: 'Indiranagar, Bangalore', template: b2bTpl });
+                      window.location.href = `./b2b/?template=${encodeURIComponent(b2bTpl)}`;
+                    }}
+                    className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-left text-[10px] hover:bg-white cursor-pointer"
+                  >
+                    <div className="font-bold text-amber-800">Test Pending Partner →</div>
+                    <div className="text-amber-900/75 truncate">rohan@roasterykitchen.example</div>
+                  </button>
                 </div>
                 <div>
                   <div className="text-[11px] font-bold text-forest mb-2">1. Choose your Partner Portal template</div>

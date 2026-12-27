@@ -40,7 +40,9 @@
     b2bTemplate: PREFIX + 'b2b_template',
     adminTemplate: PREFIX + 'admin_template',
     activityLog: PREFIX + 'activity_log',
-    adminHash: PREFIX + 'admin_pass_hash'  // SHA-256 hash for local preview mode only
+    adminUsers: PREFIX + 'admin_users',     // multi-admin profiles (SHA-256 password hashes only)
+    currentAdmin: PREFIX + 'active_admin',  // logged-in admin session profile
+    adminHash: PREFIX + 'admin_pass_hash'   // legacy hash key kept for cleanup/compatibility
   };
 
   function safeRead(key, fallback) {
@@ -425,7 +427,7 @@
   function exportAllJson() {
     const out = { exportedAt: new Date().toISOString(), version: 'goaura_v3', mode: fbMode };
     Object.entries(KEYS).forEach(([k, storageKey]) => {
-      if (k === 'adminHash') return; // Never export auth hashes
+      if (k === 'adminHash' || k === 'adminUsers' || k === 'currentAdmin') return; // Never export auth hashes
       out[k] = safeRead(storageKey, null);
     });
     return out;
@@ -434,7 +436,7 @@
   function importAllJson(obj) {
     if (!obj || typeof obj !== 'object') throw new Error('Invalid backup object');
     Object.entries(KEYS).forEach(([k, storageKey]) => {
-      if (k === 'adminHash') return;
+      if (k === 'adminHash' || k === 'adminUsers' || k === 'currentAdmin') return;
       if (obj[k] !== undefined && obj[k] !== null) {
         safeWrite(storageKey, obj[k]);
       }
@@ -474,27 +476,51 @@
 
   function seedDemoApprovalIfEmpty() {
     const existing = safeRead(KEYS.b2bAccounts, null);
+    const demoPending = {
+      uid: 'b2b_demo_pending_cafe',
+      businessName: 'Indiranagar Roastery & Kitchen',
+      name: 'Chef Rohan Verma',
+      email: 'rohan@roasterykitchen.example',
+      phone: '9845112233',
+      businessType: 'Café & Brunch',
+      city: 'Indiranagar, Bangalore',
+      estWeeklyVolume: '10–15 trays / week',
+      notes: 'Test partner registration awaiting admin approval.',
+      template: 'sheet',
+      approvalStatus: 'Pending',
+      approvedTierPct: 0,
+      provider: 'partner_registration',
+      createdAt: new Date().toLocaleString('en-IN'),
+      lastLogin: new Date().toLocaleString('en-IN'),
+      loginCount: 1
+    };
+    const demoApproved = {
+      uid: 'b2b_demo_approved_verdant',
+      businessName: 'Verdant Kitchen Bangalore',
+      name: 'Chef Meera Nair',
+      email: 'chef@verdantkitchen.example',
+      phone: '9845001122',
+      businessType: 'Fine Dining',
+      city: 'Koramangala, Bangalore',
+      estWeeklyVolume: '15–25 trays / week',
+      notes: 'Pre-approved test partner account for exploring full wholesale ordering.',
+      adminNote: 'Verified test partner (10% floor tier unlocked).',
+      template: 'sheet',
+      approvalStatus: 'Approved',
+      approvedTierPct: 10,
+      provider: 'partner_registration',
+      createdAt: new Date().toLocaleString('en-IN'),
+      lastLogin: new Date().toLocaleString('en-IN'),
+      loginCount: 3
+    };
     if (!Array.isArray(existing) || existing.length === 0) {
-      safeWrite(KEYS.b2bAccounts, [
-        {
-          uid: 'b2b_demo_pending_cafe',
-          businessName: 'Indiranagar Roastery & Kitchen',
-          name: 'Chef Rohan Verma',
-          email: 'rohan@roasterykitchen.example',
-          phone: '9845112233',
-          businessType: 'Café & Brunch',
-          city: 'Indiranagar, Bangalore',
-          estWeeklyVolume: '10–15 trays / week',
-          notes: 'Demo partner registration awaiting admin approval.',
-          template: 'sheet',
-          approvalStatus: 'Pending',
-          approvedTierPct: 5,
-          provider: 'partner_registration',
-          createdAt: new Date().toLocaleString('en-IN'),
-          lastLogin: new Date().toLocaleString('en-IN'),
-          loginCount: 1
-        }
-      ], false);
+      safeWrite(KEYS.b2bAccounts, [demoApproved, demoPending], false);
+    } else {
+      const next = [...existing];
+      if (!next.some(a => String(a.email || '').toLowerCase() === demoApproved.email)) {
+        next.unshift(demoApproved);
+        safeWrite(KEYS.b2bAccounts, next, false);
+      }
     }
   }
 
@@ -505,14 +531,28 @@
     const nowStr = new Date().toLocaleString('en-IN');
     let saved;
     if (idx >= 0) {
+      // Strictly preserve admin-controlled approval fields — partners cannot self-approve!
+      const prev = accounts[idx];
       saved = {
-        ...accounts[idx],
-        ...data,
+        ...prev,
+        businessName: String(data.businessName || prev.businessName || '').trim(),
+        name: String(data.name || prev.name || '').trim(),
+        email: emailKey || prev.email,
+        phone: String(data.phone || prev.phone || '').trim(),
+        businessType: data.businessType || prev.businessType || 'Café & Brunch',
+        city: data.city || prev.city || 'Bangalore',
+        estWeeklyVolume: data.estWeeklyVolume || prev.estWeeklyVolume || '5–10 trays / week',
+        notes: data.notes !== undefined && String(data.notes).trim() ? String(data.notes).slice(0, 1000) : (prev.notes || ''),
+        template: data.template || prev.template || 'sheet',
+        approvalStatus: prev.approvalStatus || 'Pending',
+        approvedTierPct: Number(prev.approvedTierPct || 0),
+        adminNote: prev.adminNote || '',
         lastLogin: nowStr,
-        loginCount: (accounts[idx].loginCount || 1) + 1
+        loginCount: (prev.loginCount || 1) + 1
       };
       accounts[idx] = saved;
     } else {
+      // All new partner registrations ALWAYS start as Pending until Admin approves.
       saved = {
         uid: data.uid || uniqueId('B2BUSER'),
         businessName: String(data.businessName || '').trim(),
@@ -524,8 +564,9 @@
         estWeeklyVolume: data.estWeeklyVolume || '5–10 trays / week',
         notes: String(data.notes || '').slice(0, 1000),
         template: data.template || 'sheet',
-        approvalStatus: data.approvalStatus || 'Pending',
-        approvedTierPct: Number(data.approvedTierPct || 0),
+        approvalStatus: 'Pending',
+        approvedTierPct: 0,
+        adminNote: '',
         provider: data.provider || 'partner_registration',
         createdAt: nowStr,
         lastLogin: nowStr,
@@ -578,6 +619,149 @@
     return updated;
   }
 
+  // ---- Multi-Admin Auth & RBAC (Local Preview Mode; Firebase mode uses Google Allowlist) ----
+  const DEFAULT_ADMIN_SEED = {
+    username: 'admin',
+    email: 'admin@goaura.in',
+    name: 'Prakash (Super Admin)',
+    role: 'Super Admin',
+    permissions: { customer: true, b2b: true, approvals: true, admins: true }
+  };
+
+  async function ensureDefaultAdminSeed() {
+    const existing = safeRead(KEYS.adminUsers, null);
+    if (Array.isArray(existing) && existing.length > 0) return existing;
+    const defaultHash = await sha256('GoAura@2026');
+    const seeded = [{
+      id: 'adm_super_initial',
+      ...DEFAULT_ADMIN_SEED,
+      passwordHash: defaultHash,
+      status: 'Active',
+      isDefaultPassword: true,
+      createdBy: 'System Seed',
+      createdAt: new Date().toLocaleString('en-IN'),
+      lastLogin: '',
+      loginCount: 0
+    }];
+    safeWrite(KEYS.adminUsers, seeded, false);
+    return seeded;
+  }
+
+  function sanitizeAdmin(a) {
+    if (!a) return null;
+    const { passwordHash, ...safe } = a;
+    return safe;
+  }
+
+  async function verifyAdminLogin(identifier, password) {
+    const list = await ensureDefaultAdminSeed();
+    const idKey = String(identifier || '').trim().toLowerCase();
+    const match = list.find(a =>
+      String(a.username || '').toLowerCase() === idKey ||
+      String(a.email || '').toLowerCase() === idKey
+    );
+    if (!match) return { ok: false, reason: 'Admin username/email not found.' };
+    if (match.status !== 'Active') return { ok: false, reason: 'This admin profile is disabled. Contact a Super Admin.' };
+    const hash = await sha256(String(password || ''));
+    if (hash !== match.passwordHash) return { ok: false, reason: 'Incorrect password.' };
+    const nowStr = new Date().toLocaleString('en-IN');
+    const updated = { ...match, lastLogin: nowStr, loginCount: (match.loginCount || 0) + 1 };
+    const next = list.map(a => a.id === match.id ? updated : a);
+    safeWrite(KEYS.adminUsers, next);
+    const safeProfile = sanitizeAdmin(updated);
+    safeWrite(KEYS.currentAdmin, safeProfile);
+    recordActivity({
+      portal: 'admin',
+      actor: safeProfile.name,
+      action: 'Admin Login',
+      detail: `${safeProfile.role} (${safeProfile.username})`
+    });
+    return { ok: true, admin: safeProfile };
+  }
+
+  async function createAdminUser({ name, username, email, role, password, permissions, createdBy = 'Super Admin' }) {
+    const list = await ensureDefaultAdminSeed();
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!name?.trim() || !cleanUser || !cleanEmail) return { ok: false, reason: 'Name, username, and email are required.' };
+    if (!password || password.length < 6) return { ok: false, reason: 'Password must be at least 6 characters.' };
+    if (list.some(a => String(a.username || '').toLowerCase() === cleanUser || String(a.email || '').toLowerCase() === cleanEmail)) {
+      return { ok: false, reason: 'An admin with that username or email already exists.' };
+    }
+    const rolePerms =
+      role === 'Super Admin' ? { customer: true, b2b: true, approvals: true, admins: true } :
+      role === 'Customer Admin' ? { customer: true, b2b: false, approvals: false, admins: false } :
+      role === 'B2B Manager' ? { customer: false, b2b: true, approvals: true, admins: false } :
+      { customer: true, b2b: true, approvals: false, admins: false };
+    const hash = await sha256(password);
+    const newAdm = {
+      id: uniqueId('ADM'),
+      name: String(name).trim(),
+      username: cleanUser,
+      email: cleanEmail,
+      role: role || 'Operations Admin',
+      permissions: permissions || rolePerms,
+      passwordHash: hash,
+      status: 'Active',
+      isDefaultPassword: false,
+      createdBy,
+      createdAt: new Date().toLocaleString('en-IN'),
+      lastLogin: '',
+      loginCount: 0
+    };
+    const next = [...list, newAdm];
+    safeWrite(KEYS.adminUsers, next);
+    recordActivity({
+      portal: 'admin',
+      actor: createdBy,
+      action: 'Admin Created',
+      detail: `${newAdm.name} (${newAdm.role} • ${newAdm.username})`
+    });
+    return { ok: true, admin: sanitizeAdmin(newAdm) };
+  }
+
+  async function updateAdminUser(id, patch) {
+    const list = await ensureDefaultAdminSeed();
+    const target = list.find(a => a.id === id);
+    if (!target) return { ok: false, reason: 'Admin profile not found.' };
+    if (patch.status === 'Disabled' && target.role === 'Super Admin') {
+      const otherActive = list.filter(a => a.id !== id && a.role === 'Super Admin' && a.status === 'Active');
+      if (otherActive.length === 0) return { ok: false, reason: 'Cannot disable the last active Super Admin.' };
+    }
+    const nextObj = { ...target, ...patch };
+    if (patch.newPassword) {
+      if (patch.newPassword.length < 6) return { ok: false, reason: 'Password must be at least 6 characters.' };
+      nextObj.passwordHash = await sha256(patch.newPassword);
+      nextObj.isDefaultPassword = false;
+      delete nextObj.newPassword;
+    }
+    const next = list.map(a => a.id === id ? nextObj : a);
+    safeWrite(KEYS.adminUsers, next);
+    const cur = safeRead(KEYS.currentAdmin, null);
+    if (cur && cur.id === id) safeWrite(KEYS.currentAdmin, sanitizeAdmin(nextObj));
+    recordActivity({
+      portal: 'admin',
+      actor: cur?.name || 'Super Admin',
+      action: 'Admin Updated',
+      detail: `${nextObj.name} (${nextObj.role} • ${nextObj.status})`
+    });
+    return { ok: true, admin: sanitizeAdmin(nextObj) };
+  }
+
+  async function deleteAdminUser(id) {
+    const list = await ensureDefaultAdminSeed();
+    const target = list.find(a => a.id === id);
+    if (!target) return { ok: false, reason: 'Admin not found.' };
+    if (target.role === 'Super Admin') {
+      const otherActive = list.filter(a => a.id !== id && a.role === 'Super Admin' && a.status === 'Active');
+      if (otherActive.length === 0) return { ok: false, reason: 'Cannot delete the last active Super Admin.' };
+    }
+    const next = list.filter(a => a.id !== id);
+    safeWrite(KEYS.adminUsers, next);
+    recordActivity({ portal: 'admin', actor: 'Super Admin', action: 'Admin Removed', detail: `${target.name} (${target.username})` });
+    return { ok: true };
+  }
+
   function resetAllData() {
     const D = global.GOAURA_DATA;
     safeWrite(KEYS.products, D.DEFAULT_PRODUCTS);
@@ -591,6 +775,8 @@
 
   ensureDefaults();
   seedDemoApprovalIfEmpty();
+  // Seed initial hashed Super Admin asynchronously in local preview mode
+  ensureDefaultAdminSeed();
 
   global.GoAuraDB = {
     KEYS,
@@ -611,6 +797,11 @@
     recordActivity,
     registerB2bPartner,
     updateB2bApproval,
+    ensureDefaultAdminSeed,
+    verifyAdminLogin,
+    createAdminUser,
+    updateAdminUser,
+    deleteAdminUser,
     exportAllJson,
     importAllJson,
     downloadFile,

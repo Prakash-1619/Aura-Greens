@@ -110,8 +110,9 @@
     function App() {
       const params = new URLSearchParams(window.location.search);
       const [dbMode, setDbMode] = useState('local');
-      const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('goaura_v3_admin_unlocked') === 'true');
-      const [adminUser, setAdminUser] = useState(null);
+      const [unlocked, setUnlocked] = useState(() => sessionStorage.getItem('goaura_v3_admin_unlocked') === 'true' && !!DB.get(DB.KEYS.currentAdmin, null));
+      const [adminUser, setAdminUser] = useState(() => DB.get(DB.KEYS.currentAdmin, null));
+      const [adminUsers, setAdminUsers] = useState(() => DB.get(DB.KEYS.adminUsers, []));
       const [portalMode, setPortalMode] = useState(() => params.get('window') === 'b2b' ? 'b2b' : 'customer');
       const [adminTemplate, setAdminTemplate] = useState(() => {
         const qp = params.get('template');
@@ -152,6 +153,7 @@
 
       useEffect(() => {
         DB.initFirebase().then(m => setDbMode(m));
+        DB.ensureDefaultAdminSeed().then(list => setAdminUsers(list));
         const unsub = DB.subscribe((key, val) => {
           if (key === DB.KEYS.products && val) setProducts(val);
           if (key === DB.KEYS.categories && val) setCategories(val);
@@ -168,6 +170,8 @@
           if (key === DB.KEYS.chatLogs && val) setChatLogs(val);
           if (key === DB.KEYS.inquiries && val) setInquiries(val);
           if (key === DB.KEYS.activityLog && val) setActivityLog(val);
+          if (key === DB.KEYS.adminUsers && Array.isArray(val)) setAdminUsers(val);
+          if (key === DB.KEYS.currentAdmin) setAdminUser(val);
           if (key === DB.KEYS.adminTemplate && ['command', 'dense', 'atelier'].includes(val)) setAdminTemplate(val);
         });
         return unsub;
@@ -188,9 +192,21 @@
 
       const pendingApprovals = b2bAccounts.filter(a => (a.approvalStatus || 'Pending') === 'Pending').length;
 
-      if (!unlocked) {
-        return <AdminGate dbMode={dbMode} onUnlock={(u) => { setAdminUser(u); sessionStorage.setItem('goaura_v3_admin_unlocked', 'true'); setUnlocked(true); DB.recordActivity({ portal: 'admin', actor: u?.name || 'Admin', action: 'Admin Unlocked', detail: `Window: ${portalMode} • Template: ${adminTemplate}` }); }} />;
+      if (!unlocked || !adminUser) {
+        return <AdminGate dbMode={dbMode} onUnlock={(u) => {
+          setAdminUser(u);
+          DB.set(DB.KEYS.currentAdmin, u);
+          sessionStorage.setItem('goaura_v3_admin_unlocked', 'true');
+          setSection('overview');
+          setUnlocked(true);
+          if (u?.permissions && !u.permissions.customer && u.permissions.b2b) setPortalMode('b2b');
+        }} />;
       }
+
+      const perms = adminUser.permissions || { customer: true, b2b: true, approvals: true, admins: true };
+      const canCustomer = perms.customer !== false;
+      const canB2b = perms.b2b !== false;
+      const canAdmins = perms.admins !== false;
 
       const custNav = [
         { id: 'overview', label: 'Dashboard', icon: 'barChart' },
@@ -200,6 +216,7 @@
         { id: 'orders', label: 'Orders & Fulfillment', icon: 'bag', badge: orders.length },
         { id: 'logins', label: 'Customers & CRM', icon: 'users', badge: customers.length },
         { id: 'interactions', label: 'Quizzes, Chats & Leads', icon: 'message', badge: quizResults.filter(q => q.portal === 'customer').length + chatLogs.filter(c => c.portal === 'customer').length + inquiries.length },
+        ...(canAdmins ? [{ id: 'admins', label: 'Admin Users & Roles', icon: 'shield', badge: adminUsers.length }] : []),
         { id: 'system', label: 'Templates, DB & Security', icon: 'database' }
       ];
 
@@ -210,12 +227,16 @@
         { id: 'quotes', label: 'RFQ & Quote Pipeline', icon: 'fileText', badge: quotes.length },
         { id: 'interactions', label: 'B2B Quiz & Bot Logs', icon: 'message', badge: quizResults.filter(q => q.portal === 'b2b').length + chatLogs.filter(c => c.portal === 'b2b').length },
         { id: 'customizer', label: 'B2B Portal Settings', icon: 'settings' },
+        ...(canAdmins ? [{ id: 'admins', label: 'Admin Users & Roles', icon: 'shield', badge: adminUsers.length }] : []),
         { id: 'system', label: 'Templates, DB & Security', icon: 'database' }
       ];
 
-      const nav = portalMode === 'customer' ? custNav : b2bNav;
+      const activeMode = (portalMode === 'customer' && !canCustomer) ? 'b2b' : (portalMode === 'b2b' && !canB2b) ? 'customer' : portalMode;
+      const nav = activeMode === 'customer' ? custNav : b2bNav;
 
       const switchPortal = (mode, targetSection = 'overview') => {
+        if (mode === 'customer' && !canCustomer) return notify('Your admin role does not have Customer Admin access.');
+        if (mode === 'b2b' && !canB2b) return notify('Your admin role does not have B2B Desk access.');
         setPortalMode(mode);
         setSection(targetSection);
       };
@@ -229,6 +250,8 @@
       const lockOut = async () => {
         await DB.signOutGoogle();
         sessionStorage.removeItem('goaura_v3_admin_unlocked');
+        DB.set(DB.KEYS.currentAdmin, null);
+        setSection('overview');
         setUnlocked(false);
         setAdminUser(null);
       };
@@ -256,6 +279,11 @@
                   {pendingApprovals > 0 && <span className="absolute -top-1.5 -right-1.5 w-4 h-4 rounded-full bg-amber-500 text-white text-[9px] font-bold grid place-items-center">{pendingApprovals}</span>}
                 </button>
               </div>
+              {/* Active Admin Profile */}
+              <div className="mt-3 p-2.5 rounded-lg bg-black/15 border border-white/10 text-[10px]">
+                <div className="font-bold truncate">{adminUser.name}</div>
+                <div className="sidebar-muted text-goldLight mono truncate">{adminUser.role || 'Admin'} • {adminUser.username || adminUser.email}</div>
+              </div>
             </div>
 
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto custom-scroll">
@@ -265,7 +293,7 @@
                   onClick={() => setSection(item.id)}
                   className={`nav-btn w-full px-3 py-2.5 rounded-lg flex items-center justify-between text-xs font-semibold cursor-pointer ${
                     section === item.id
-                      ? (portalMode === 'customer' ? 'bg-leaf/25 text-leaf border border-leaf/35' : 'bg-gold/25 text-goldDark lg:text-goldLight border border-gold/40')
+                      ? (activeMode === 'customer' ? 'bg-leaf/25 text-leaf border border-leaf/35' : 'bg-gold/25 text-goldDark lg:text-goldLight border border-gold/40')
                       : 'text-white/80 hover:bg-white/10'
                   }`}
                 >
@@ -288,7 +316,7 @@
               </div>
               <a href="../" target="_blank" className="nav-btn w-full px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 flex items-center justify-center gap-1.5 text-[11px] font-semibold"><Icon name="external" size={12} /> Live Customer Store</a>
               <a href="../b2b/" target="_blank" className="nav-btn w-full px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 flex items-center justify-center gap-1.5 text-[11px] font-semibold"><Icon name="external" size={12} /> Live B2B Portal</a>
-              <button onClick={lockOut} className="w-full py-1.5 rounded text-red-400 hover:bg-red-500/20 text-[11px] font-semibold cursor-pointer">Lock Admin Suite</button>
+              <button onClick={lockOut} className="w-full py-1.5 rounded text-red-400 hover:bg-red-500/20 text-[11px] font-semibold cursor-pointer">Sign Out &amp; Lock</button>
             </div>
           </aside>
 
@@ -297,15 +325,15 @@
             <header className="admin-topbar no-print bg-white border-b border-forestDeep/10 px-5 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-20">
               <div>
                 <div className="mono text-[10px] uppercase tracking-[0.2em] font-bold text-botanical">
-                  {portalMode === 'customer' ? 'Window 01 • Customer Portal Admin' : 'Window 02 • B2B Hospitality Admin'}
+                  {activeMode === 'customer' ? 'Window 01 • Customer Portal Admin' : 'Window 02 • B2B Hospitality Admin'}
                 </div>
                 <h1 className="display text-2xl font-bold text-forestDeep leading-tight">{nav.find(n => n.id === section)?.label}</h1>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 {/* Mobile Portal Switcher */}
                 <div className="lg:hidden flex bg-ivory p-1 rounded border">
-                  <button onClick={() => switchPortal('customer')} className={`px-2.5 py-1 text-[11px] font-bold rounded ${portalMode === 'customer' ? 'bg-forest text-white' : ''}`}>Cust</button>
-                  <button onClick={() => switchPortal('b2b')} className={`px-2.5 py-1 text-[11px] font-bold rounded ${portalMode === 'b2b' ? 'bg-gold text-forestDeep' : ''}`}>B2B{pendingApprovals ? ` (${pendingApprovals})` : ''}</button>
+                  <button onClick={() => switchPortal('customer')} className={`px-2.5 py-1 text-[11px] font-bold rounded ${activeMode === 'customer' ? 'bg-forest text-white' : ''}`}>Cust</button>
+                  <button onClick={() => switchPortal('b2b')} className={`px-2.5 py-1 text-[11px] font-bold rounded ${activeMode === 'b2b' ? 'bg-gold text-forestDeep' : ''}`}>B2B{pendingApprovals ? ` (${pendingApprovals})` : ''}</button>
                 </div>
 
                 {/* Live 3-Template Switcher */}
@@ -315,8 +343,8 @@
                   ))}
                 </div>
 
-                <button onClick={() => popOutWindow(portalMode === 'customer' ? 'b2b' : 'customer')} className="hidden md:flex px-3 py-1.5 rounded-lg border border-forestDeep/15 bg-ivory text-[11px] font-bold text-forestDeep items-center gap-1.5 cursor-pointer hover:bg-sage">
-                  <Icon name="external" size={12} /> Pop Out {portalMode === 'customer' ? 'B2B' : 'Customer'} Window
+                <button onClick={() => popOutWindow(activeMode === 'customer' ? 'b2b' : 'customer')} className="hidden md:flex px-3 py-1.5 rounded-lg border border-forestDeep/15 bg-ivory text-[11px] font-bold text-forestDeep items-center gap-1.5 cursor-pointer hover:bg-sage">
+                  <Icon name="external" size={12} /> Pop Out {activeMode === 'customer' ? 'B2B' : 'Customer'} Window
                 </button>
                 <button onClick={() => { DB.downloadFile(JSON.stringify(DB.exportAllJson(), null, 2), `goaura_backup_${new Date().toISOString().slice(0,10)}.json`, 'application/json'); notify('Full JSON backup exported'); }} className="px-3 py-1.5 rounded-lg gold-btn text-[11px] flex items-center gap-1.5 cursor-pointer">
                   <Icon name="download" size={12} /> Backup JSON
@@ -326,8 +354,15 @@
             </header>
 
             <div className="admin-pad p-5 md:p-7 max-w-[1440px] w-full mx-auto space-y-5 flex-1">
+              {adminUser.isDefaultPassword && section !== 'system' && (
+                <div className="no-print card p-3.5 border-l-4 border-l-amber-500 bg-amber-50 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950">
+                  <span><strong>Security Reminder:</strong> You are signed in with the initial default password. Change it before sharing or deploying publicly.</span>
+                  <button onClick={() => setSection('system')} className="px-3 py-1 rounded bg-amber-500 text-white font-bold cursor-pointer">Change Password →</button>
+                </div>
+              )}
+
               {/* WINDOW 1: CUSTOMER PORTAL ADMIN */}
-              {portalMode === 'customer' && section === 'overview' && (
+              {activeMode === 'customer' && section === 'overview' && (
                 <CustomerOverview
                   products={products}
                   categories={categories}
@@ -343,27 +378,27 @@
                   goB2bApprovals={() => switchPortal('b2b', 'partners')}
                 />
               )}
-              {portalMode === 'customer' && section === 'cataloger' && (
+              {activeMode === 'customer' && section === 'cataloger' && (
                 <RetailCataloger products={products} saveProducts={saveProducts} categories={categories} notify={notify} />
               )}
-              {portalMode === 'customer' && section === 'categories' && (
+              {activeMode === 'customer' && section === 'categories' && (
                 <CategoriesPanel categories={categories} saveCategories={saveCategories} products={products} saveProducts={saveProducts} notify={notify} />
               )}
-              {portalMode === 'customer' && section === 'customizer' && (
+              {activeMode === 'customer' && section === 'customizer' && (
                 <CustomerCustomizer settings={cSettings} saveSettings={saveCSettings} faqs={faqs} saveFaqs={saveFaqs} plans={plans} savePlans={savePlans} notify={notify} />
               )}
-              {portalMode === 'customer' && section === 'orders' && (
+              {activeMode === 'customer' && section === 'orders' && (
                 <OrdersPanel orders={orders} saveOrders={saveOrders} brand={cSettings} notify={notify} />
               )}
-              {portalMode === 'customer' && section === 'logins' && (
+              {activeMode === 'customer' && section === 'logins' && (
                 <CustomersCrmPanel customers={customers} saveCustomers={saveCustomers} orders={orders} sessions={sessions.filter(s => s.portal === 'customer')} quizResults={quizResults.filter(q => q.portal === 'customer')} notify={notify} />
               )}
-              {portalMode === 'customer' && section === 'interactions' && (
+              {activeMode === 'customer' && section === 'interactions' && (
                 <InteractionsAndLeadsPanel portal="customer" quizResults={quizResults.filter(q => q.portal === 'customer')} chatLogs={chatLogs.filter(c => c.portal === 'customer')} inquiries={inquiries} saveInquiries={saveInquiries} notify={notify} />
               )}
 
               {/* WINDOW 2: B2B PARTNER ADMIN */}
-              {portalMode === 'b2b' && section === 'overview' && (
+              {activeMode === 'b2b' && section === 'overview' && (
                 <B2bOverview
                   products={products}
                   quotes={quotes}
@@ -375,25 +410,30 @@
                   go={setSection}
                 />
               )}
-              {portalMode === 'b2b' && section === 'partners' && (
+              {activeMode === 'b2b' && section === 'partners' && (
                 <B2bApprovalsPanel accounts={b2bAccounts} sessions={sessions.filter(s => s.portal === 'b2b')} quotes={quotes} notify={notify} />
               )}
-              {portalMode === 'b2b' && section === 'cataloger' && (
+              {activeMode === 'b2b' && section === 'cataloger' && (
                 <B2bWholesaleCataloger products={products} saveProducts={saveProducts} notify={notify} />
               )}
-              {portalMode === 'b2b' && section === 'quotes' && (
+              {activeMode === 'b2b' && section === 'quotes' && (
                 <B2bQuotesPanel quotes={quotes} saveQuotes={saveQuotes} bSettings={bSettings} notify={notify} />
               )}
-              {portalMode === 'b2b' && section === 'interactions' && (
+              {activeMode === 'b2b' && section === 'interactions' && (
                 <InteractionsAndLeadsPanel portal="b2b" quizResults={quizResults.filter(q => q.portal === 'b2b')} chatLogs={chatLogs.filter(c => c.portal === 'b2b')} inquiries={[]} saveInquiries={() => {}} notify={notify} />
               )}
-              {portalMode === 'b2b' && section === 'customizer' && (
+              {activeMode === 'b2b' && section === 'customizer' && (
                 <B2bSettingsPanel settings={bSettings} saveSettings={saveBSettings} notify={notify} />
+              )}
+
+              {/* MULTI-ADMIN USERS & ROLES */}
+              {section === 'admins' && canAdmins && (
+                <AdminUsersPanel adminUsers={adminUsers} currentAdmin={adminUser} notify={notify} />
               )}
 
               {/* SHARED TEMPLATES, DB & SECURITY */}
               {section === 'system' && (
-                <SystemPanel dbMode={dbMode} adminUser={adminUser} adminTemplate={adminTemplate} applyTemplate={applyTemplate} popOutWindow={popOutWindow} notify={notify} onReset={() => { DB.resetAllData(); notify('All catalog & settings reset to defaults'); }} />
+                <SystemPanel dbMode={dbMode} adminUser={adminUser} adminTemplate={adminTemplate} applyTemplate={applyTemplate} popOutWindow={popOutWindow} goAdmins={() => canAdmins && setSection('admins')} notify={notify} onReset={() => { DB.resetAllData(); notify('All catalog & settings reset to defaults'); }} />
               )}
             </div>
           </div>
@@ -403,12 +443,12 @@
       );
     }
 
-    /* ---------------- SECURE ADMIN GATE (No hardcoded plaintext password!) ---------------- */
+    /* ---------------- MULTI-ADMIN GATE (Username/Email + Password in Local Preview; Google Allowlist in Firebase) ---------------- */
     function AdminGate({ dbMode, onUnlock }) {
-      const [hasPass, setHasPass] = useState(() => !!localStorage.getItem(DB.KEYS.adminHash));
+      const [username, setUsername] = useState('');
       const [pass, setPass] = useState('');
-      const [confirmPass, setConfirmPass] = useState('');
       const [err, setErr] = useState('');
+      const [busy, setBusy] = useState(false);
 
       const handleGoogle = async () => {
         const res = await DB.signInWithGoogle();
@@ -418,25 +458,17 @@
           await DB.signOutGoogle();
           return setErr(`Access denied. Only verified admin email (${allow}) can enter.`);
         }
-        onUnlock(res.user);
+        onUnlock({ ...res.user, role: 'Super Admin', permissions: { customer: true, b2b: true, approvals: true, admins: true } });
       };
 
-      const handleSetup = async (e) => {
+      const handleLogin = async (e) => {
         e.preventDefault();
-        if (pass.length < 6) return setErr('Choose a passcode of at least 6 characters.');
-        if (pass !== confirmPass) return setErr('Passcodes do not match.');
-        const hash = await DB.sha256(pass);
-        localStorage.setItem(DB.KEYS.adminHash, hash);
-        setHasPass(true);
-        onUnlock({ name: 'Local Admin', provider: 'local_hash' });
-      };
-
-      const handleUnlock = async (e) => {
-        e.preventDefault();
-        const stored = localStorage.getItem(DB.KEYS.adminHash);
-        const hash = await DB.sha256(pass);
-        if (hash !== stored) return setErr('Incorrect passcode.');
-        onUnlock({ name: 'Local Admin', provider: 'local_hash' });
+        setErr('');
+        setBusy(true);
+        const res = await DB.verifyAdminLogin(username, pass);
+        setBusy(false);
+        if (!res.ok) return setErr(res.reason);
+        onUnlock(res.admin);
       };
 
       return (
@@ -446,7 +478,7 @@
               <span className="w-11 h-11 rounded-xl bg-gold/20 text-gold grid place-items-center border border-gold/35"><Icon name="lock" size={20} /></span>
               <div>
                 <h1 className="display text-2xl font-bold leading-none">Private Admin Suite</h1>
-                <p className="mono text-[10px] text-goldLight/80 uppercase tracking-widest mt-1">Dual Window • 3 Templates</p>
+                <p className="mono text-[10px] text-goldLight/80 uppercase tracking-widest mt-1">Multi-Admin RBAC • Dual Window</p>
               </div>
             </div>
 
@@ -457,23 +489,21 @@
                 <button onClick={handleGoogle} className="w-full gold-btn py-3 text-xs cursor-pointer">Sign In with Admin Google Account</button>
               </div>
             ) : (
-              <form onSubmit={hasPass ? handleUnlock : handleSetup} className="mt-5 space-y-4">
+              <form onSubmit={handleLogin} className="mt-5 space-y-4">
                 <div className="p-3 rounded-lg bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200 leading-relaxed">
-                  <strong>Local Preview Mode:</strong> {hasPass ? 'Enter your hashed local passcode.' : 'Create your local admin passcode (stored as SHA-256 hash only — never plaintext in source).'} Connect Firebase Auth before broad public production launch.
+                  <strong>Local Preview Mode:</strong> Sign in with your Admin username or email &amp; password (stored strictly as salted SHA-256 hashes). Change the initial default password inside <em>Admin Users &amp; Roles</em> after signing in.
                 </div>
                 {err && <div className="p-3 rounded bg-red-500/20 border border-red-400/30 text-red-200 text-xs">{err}</div>}
                 <div>
-                  <label className="block text-[11px] font-bold text-goldLight mb-1">{hasPass ? 'Admin Passcode' : 'Create Admin Passcode (6+ chars)'}</label>
-                  <input required type="password" value={pass} onChange={e => setPass(e.target.value)} className="w-full bg-white/10 border border-gold/30 rounded-lg px-3.5 py-2.5 text-xs outline-none focus:border-gold" />
+                  <label className="block text-[11px] font-bold text-goldLight mb-1">Admin Username or Email</label>
+                  <input required type="text" value={username} onChange={e => setUsername(e.target.value)} placeholder="admin or admin@goaura.in" className="w-full bg-white/10 border border-gold/30 rounded-lg px-3.5 py-2.5 text-xs outline-none focus:border-gold" />
                 </div>
-                {!hasPass && (
-                  <div>
-                    <label className="block text-[11px] font-bold text-goldLight mb-1">Confirm Passcode</label>
-                    <input required type="password" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} className="w-full bg-white/10 border border-gold/30 rounded-lg px-3.5 py-2.5 text-xs outline-none focus:border-gold" />
-                  </div>
-                )}
-                <button type="submit" className="w-full gold-btn py-3 text-xs cursor-pointer">
-                  {hasPass ? 'Unlock Dual Admin Suite →' : 'Set Passcode & Enter Studio →'}
+                <div>
+                  <label className="block text-[11px] font-bold text-goldLight mb-1">Password</label>
+                  <input required type="password" value={pass} onChange={e => setPass(e.target.value)} placeholder="Enter admin password" className="w-full bg-white/10 border border-gold/30 rounded-lg px-3.5 py-2.5 text-xs outline-none focus:border-gold" />
+                </div>
+                <button disabled={busy} type="submit" className="w-full gold-btn py-3 text-xs cursor-pointer disabled:opacity-60">
+                  {busy ? 'Verifying…' : 'Sign In to Admin Suite →'}
                 </button>
                 <div className="text-center"><a href="../" className="text-[11px] text-white/55 hover:text-goldLight underline">← Back to Main Portal</a></div>
               </form>
@@ -1434,8 +1464,139 @@
       );
     }
 
+    /* ---------------- MULTI-ADMIN USERS & ROLES PANEL ---------------- */
+    function AdminUsersPanel({ adminUsers, currentAdmin, notify }) {
+      const [form, setForm] = useState({
+        name: '',
+        username: '',
+        email: '',
+        role: 'Customer Admin',
+        password: '',
+        permissions: { customer: true, b2b: false, approvals: false, admins: false }
+      });
+      const [err, setErr] = useState('');
+      const [resetDrafts, setResetDrafts] = useState({});
+
+      const applyRolePreset = (role) => {
+        const permissions =
+          role === 'Super Admin' ? { customer: true, b2b: true, approvals: true, admins: true } :
+          role === 'Customer Admin' ? { customer: true, b2b: false, approvals: false, admins: false } :
+          role === 'B2B Manager' ? { customer: false, b2b: true, approvals: true, admins: false } :
+          { customer: true, b2b: true, approvals: false, admins: false };
+        setForm(f => ({ ...f, role, permissions }));
+      };
+
+      const create = async (e) => {
+        e.preventDefault();
+        setErr('');
+        const res = await DB.createAdminUser({ ...form, createdBy: currentAdmin?.name || 'Super Admin' });
+        if (!res.ok) return setErr(res.reason);
+        setForm({ name: '', username: '', email: '', role: 'Customer Admin', password: '', permissions: { customer: true, b2b: false, approvals: false, admins: false } });
+        notify(`Created admin profile: ${res.admin.username}`);
+      };
+
+      const toggleStatus = async (a) => {
+        const nextStatus = a.status === 'Active' ? 'Disabled' : 'Active';
+        const res = await DB.updateAdminUser(a.id, { status: nextStatus });
+        if (!res.ok) return notify(res.reason);
+        notify(`${a.name} → ${nextStatus}`);
+      };
+
+      const resetPass = async (a) => {
+        const np = String(resetDrafts[a.id] || '').trim();
+        if (np.length < 6) return notify('New password must be at least 6 characters.');
+        const res = await DB.updateAdminUser(a.id, { newPassword: np });
+        if (!res.ok) return notify(res.reason);
+        setResetDrafts(d => ({ ...d, [a.id]: '' }));
+        notify(`Password updated for ${a.username}`);
+      };
+
+      const remove = async (a) => {
+        const res = await DB.deleteAdminUser(a.id);
+        if (!res.ok) return notify(res.reason);
+        notify(`Removed admin ${a.username}`);
+      };
+
+      return (
+        <div className="grid lg:grid-cols-[1.25fr_0.75fr] gap-5 items-start">
+          <div className="space-y-3">
+            <div className="card p-4 bg-ivory flex flex-wrap justify-between items-center gap-2 text-xs">
+              <div>
+                <strong className="text-forestDeep">Admin Profiles ({adminUsers.length})</strong>
+                <span className="text-slateInk ml-2">Grant scoped access to Customer Admin, B2B Desk, Partner Approvals, or full Super Admin.</span>
+              </div>
+            </div>
+            {adminUsers.map(a => (
+              <div key={a.id} className={`card p-5 space-y-3 border-l-4 ${a.status === 'Active' ? (a.role === 'Super Admin' ? 'border-l-gold' : 'border-l-botanical') : 'border-l-slate-300 opacity-75'}`}>
+                <div className="flex flex-wrap justify-between items-start gap-2">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <strong className="display text-lg text-forestDeep">{a.name}</strong>
+                      <span className={`px-2 py-0.5 rounded mono text-[10px] font-bold ${a.role === 'Super Admin' ? 'bg-gold/30 text-goldDark' : 'bg-sage text-botanical'}`}>{a.role}</span>
+                      <span className={`px-2 py-0.5 rounded mono text-[10px] uppercase font-bold ${a.status === 'Active' ? 'bg-botanical text-white' : 'bg-slate-200 text-slate-700'}`}>{a.status}</span>
+                      {a.isDefaultPassword && <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-bold">Default Password</span>}
+                    </div>
+                    <div className="mono text-[11px] text-slateInk mt-1">@{a.username} • {a.email} • Logins: {a.loginCount || 0} {a.lastLogin ? `• Last: ${a.lastLogin}` : ''}</div>
+                    <div className="flex flex-wrap gap-1.5 mt-2 text-[10px] font-bold">
+                      {a.permissions?.customer && <span className="px-2 py-0.5 rounded bg-ivory border">Customer Admin</span>}
+                      {a.permissions?.b2b && <span className="px-2 py-0.5 rounded bg-ivory border">B2B Desk</span>}
+                      {a.permissions?.approvals && <span className="px-2 py-0.5 rounded bg-ivory border">Partner Approvals</span>}
+                      {a.permissions?.admins && <span className="px-2 py-0.5 rounded bg-gold/15 border border-gold/40 text-goldDark">Manage Admins</span>}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[11px]">
+                    <button onClick={() => toggleStatus(a)} className="px-2.5 py-1 rounded border bg-ivory font-bold cursor-pointer">{a.status === 'Active' ? 'Disable' : 'Enable'}</button>
+                    {a.id !== currentAdmin?.id && (
+                      <button onClick={() => remove(a)} className="px-2.5 py-1 rounded border border-red-200 text-red-600 font-bold cursor-pointer">Remove</button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t text-xs">
+                  <input type="password" value={resetDrafts[a.id] || ''} onChange={e => setResetDrafts({ ...resetDrafts, [a.id]: e.target.value })} placeholder="Set new password (6+ chars)…" className="inp px-2.5 py-1.5 text-[11px] flex-1 min-w-[180px]" />
+                  <button onClick={() => resetPass(a)} className="px-3 py-1.5 rounded bg-forestDeep text-goldLight text-[11px] font-bold cursor-pointer">Reset Password</button>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <form onSubmit={create} className="card p-5 space-y-3 text-xs sticky top-20">
+            <h3 className="display text-xl font-bold text-forestDeep">Create New Admin Profile</h3>
+            <p className="text-[11px] text-slateInk">Passphrases are stored strictly as salted SHA-256 hashes in this browser.</p>
+            {err && <div className="p-2.5 rounded bg-red-50 border border-red-200 text-red-700">{err}</div>}
+            <input required value={form.name} onChange={e => setForm({ ...form, name: e.target.value })} placeholder="Full Name *" className="w-full inp px-3 py-2" />
+            <div className="grid grid-cols-2 gap-2">
+              <input required value={form.username} onChange={e => setForm({ ...form, username: e.target.value })} placeholder="Username *" className="inp px-3 py-2 mono" />
+              <select value={form.role} onChange={e => applyRolePreset(e.target.value)} className="inp px-2.5 py-2 font-semibold">
+                <option>Customer Admin</option>
+                <option>B2B Manager</option>
+                <option>Operations Admin</option>
+                <option>Super Admin</option>
+              </select>
+            </div>
+            <input required type="email" value={form.email} onChange={e => setForm({ ...form, email: e.target.value })} placeholder="Work Email *" className="w-full inp px-3 py-2" />
+            <input required type="password" value={form.password} onChange={e => setForm({ ...form, password: e.target.value })} placeholder="Temporary Password (6+ chars) *" className="w-full inp px-3 py-2" />
+            <div className="space-y-1.5 pt-1 border-t">
+              <div className="font-bold text-[10px] uppercase text-slateInk">Granted Permissions</div>
+              {[
+                ['customer', 'Window 1: Customer Portal Admin'],
+                ['b2b', 'Window 2: B2B Desk Admin'],
+                ['approvals', 'Approve / Reject Partners'],
+                ['admins', 'Create & Manage Other Admins']
+              ].map(([k, lbl]) => (
+                <label key={k} className="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" checked={!!form.permissions[k]} onChange={e => setForm({ ...form, permissions: { ...form.permissions, [k]: e.target.checked } })} className="accent-forest" />
+                  <span>{lbl}</span>
+                </label>
+              ))}
+            </div>
+            <button type="submit" className="w-full gold-btn py-2.5 cursor-pointer">+ Grant Admin Access</button>
+          </form>
+        </div>
+      );
+    }
+
     /* ---------------- SHARED TEMPLATES, DB & SECURITY PANEL ---------------- */
-    function SystemPanel({ dbMode, adminTemplate, applyTemplate, popOutWindow, notify, onReset }) {
+    function SystemPanel({ dbMode, adminUser, adminTemplate, applyTemplate, popOutWindow, goAdmins, notify, onReset }) {
       const [newPass, setNewPass] = useState('');
       const [confirmPass, setConfirmPass] = useState('');
 
@@ -1452,12 +1613,12 @@
 
       const rotatePass = async (e) => {
         e.preventDefault();
-        if (newPass.length < 6) return notify('Passcode must be at least 6 characters.');
-        if (newPass !== confirmPass) return notify('Passcodes do not match.');
-        const hash = await DB.sha256(newPass);
-        localStorage.setItem(DB.KEYS.adminHash, hash);
+        if (newPass.length < 6) return notify('Password must be at least 6 characters.');
+        if (newPass !== confirmPass) return notify('Passwords do not match.');
+        const res = await DB.updateAdminUser(adminUser.id, { newPassword: newPass });
+        if (!res.ok) return notify(res.reason);
         setNewPass(''); setConfirmPass('');
-        notify('Local SHA-256 admin passcode updated!');
+        notify('Your admin password has been updated!');
       };
 
       return (
@@ -1480,6 +1641,7 @@
             <div className="flex flex-wrap gap-2 pt-2 border-t text-xs">
               <button onClick={() => popOutWindow('customer')} className="px-4 py-2 rounded-lg bg-forestDeep text-white font-bold cursor-pointer">↗ Pop Out Customer Admin Window</button>
               <button onClick={() => popOutWindow('b2b')} className="px-4 py-2 rounded-lg gold-btn cursor-pointer">↗ Pop Out B2B Admin Window</button>
+              {adminUser?.permissions?.admins && <button onClick={goAdmins} className="px-4 py-2 rounded-lg border border-gold bg-ivory text-forestDeep font-bold cursor-pointer">Manage Admin Users →</button>}
             </div>
           </div>
 
@@ -1497,11 +1659,11 @@
 
             {dbMode !== 'firebase' && (
               <form onSubmit={rotatePass} className="card p-6 space-y-3 text-xs">
-                <h2 className="display text-2xl font-bold text-forestDeep">Rotate Local Passcode</h2>
-                <p className="text-slateInk">Stored strictly as a salted SHA-256 hash in your browser — never plaintext in source code.</p>
-                <input required type="password" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="New passcode (6+ chars)" className="w-full inp px-3 py-2" />
-                <input required type="password" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} placeholder="Confirm new passcode" className="w-full inp px-3 py-2" />
-                <button type="submit" className="px-4 py-2 rounded bg-forestDeep text-goldLight font-bold cursor-pointer">Update SHA-256 Passcode</button>
+                <h2 className="display text-2xl font-bold text-forestDeep">Change My Admin Password</h2>
+                <p className="text-slateInk">Updating password for <strong>{adminUser?.name}</strong> (<span className="mono">@{adminUser?.username}</span>). Stored strictly as a salted SHA-256 hash.</p>
+                <input required type="password" value={newPass} onChange={e => setNewPass(e.target.value)} placeholder="New password (6+ chars)" className="w-full inp px-3 py-2" />
+                <input required type="password" value={confirmPass} onChange={e => setConfirmPass(e.target.value)} placeholder="Confirm new password" className="w-full inp px-3 py-2" />
+                <button type="submit" className="px-4 py-2 rounded bg-forestDeep text-goldLight font-bold cursor-pointer">Update My Password</button>
               </form>
             )}
           </div>

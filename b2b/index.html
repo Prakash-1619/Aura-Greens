@@ -716,7 +716,27 @@
               <form onSubmit={submit} className="space-y-3">
                 <div className="mono text-[10px] uppercase text-goldDark font-bold">Hospitality Onboarding</div>
                 <h3 className="display text-2xl font-bold text-forestDeep">Register / Partner Sign In</h3>
-                <p className="text-[11px] text-slateInk leading-relaxed">New partner accounts enter <strong>Pending Admin Approval</strong> so wholesale access is reviewed before standing orders open.</p>
+                <p className="text-[11px] text-slateInk leading-relaxed">New partner accounts enter <strong>Pending Admin Approval</strong>. Only an Admin can approve wholesale access.</p>
+                {dbMode !== 'firebase' && (
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onLogin({ businessName: 'Verdant Kitchen Bangalore', name: 'Chef Meera Nair', email: 'chef@verdantkitchen.example', phone: '9845001122', businessType: 'Fine Dining', city: 'Koramangala, Bangalore', template: view })}
+                      className="p-2.5 rounded border border-botanical/35 bg-sage/80 text-left text-[10px] hover:bg-sage cursor-pointer"
+                    >
+                      <div className="font-bold text-botanical">Test Approved Partner</div>
+                      <div className="mono text-forestDeep/75 truncate">chef@verdantkitchen.example</div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onLogin({ businessName: 'Indiranagar Roastery & Kitchen', name: 'Chef Rohan Verma', email: 'rohan@roasterykitchen.example', phone: '9845112233', businessType: 'Café & Brunch', city: 'Indiranagar, Bangalore', template: view })}
+                      className="p-2.5 rounded border border-amber-300 bg-amber-50 text-left text-[10px] hover:bg-amber-100 cursor-pointer"
+                    >
+                      <div className="font-bold text-amber-900">Test Pending Partner</div>
+                      <div className="mono text-amber-900/75 truncate">rohan@roasterykitchen.example</div>
+                    </button>
+                  </div>
+                )}
                 {err && <div className="p-2.5 rounded bg-red-50 text-red-700 text-xs">{err}</div>}
                 {dbMode === 'firebase' ? (
                   <button type="button" onClick={handleGoogle} className="w-full py-3 rounded bg-forestDeep text-goldLight text-xs font-bold hover:bg-forest cursor-pointer">
