@@ -7,19 +7,20 @@
 
 ## 🗂️ Versions & Branches
 
-| Version | File / Branch | Description |
+| Branch | Entry File | Description |
 | :--- | :--- | :--- |
-| **v2 — Enhanced Portal (Latest)** | **`goaura_v2.html`** on `main` | Stricter architectural luxury UI, dynamic Categories Manager, dual-mode Cataloger (Split Workbench + Bulk Table), Portal Customizer (theme presets, corner strictness, section toggles, hero editor), expanded **About Us** section with FAQs & inquiry form, CRM, and JSON backup/restore. |
-| **v1 — Original UI App** | `index.html` on `main` *(and frozen on branch **`v1`** with `VERSION_1_SUMMARY.md`)* | The original first GoAura UI release kept intact for reference. |
+| **`main` (Current Default)** | **`index.html`** *(GoAura v2)* | Latest enhanced GoAura v2 portal promoted as the main `index.html` (ready for GitHub Pages / hosting out of the box). |
+| **`v2`** | `goaura_v2.html` *(and v1 `index.html`)* | Frozen copy of the v2 branch release where v2 lived as a separate `goaura_v2.html` file. |
+| **`v1`** | `index.html` *(+ `VERSION_1_SUMMARY.md`)* | Original first GoAura UI app kept completely intact for reference. |
 
 ---
 
-## ✨ What's New in GoAura v2 (`goaura_v2.html`)
+## ✨ What's New in GoAura v2 (`index.html` on `main`)
 
 - **Strict Architectural Luxury Aesthetic**: Crisp hairline borders, tabular numerals (`JetBrains Mono`), Playfair Display + DM Sans typography, and three live theme presets (*Emerald Estate*, *Midnight Conservatory*, *Warm Ivory Atelier*).
 - **Upgraded Admin Studio v2** (Left sidebar workspace, `aura_green` / `aura@0704`):
   - **Overview & Completeness Audit**: Live KPI cards, category distribution chart, quick actions, and automatic flags for missing product details.
-  - **Dual-Mode Cataloger**: Edit items inside a rich 4-tab workbench (*Basics & Taxonomy*, *Packs & Harvest*, *Nutrition & Notes*, *Media & Story* with farm gallery presets & image upload) **or** update pricing, categories, badges, stock, featured flags, and sort order inline via the **Bulk Table** view. Supports duplicate, undo delete, and CSV export.
+  - **Dual-Mode Cataloger**: Edit items inside a rich 4-tab workbench (*Basics*, *Pricing*, *Nutrition*, *Media & Story* with farm gallery presets & image upload) **or** update pricing, categories, badges, stock, featured flags, and sort order inline via the **Bulk Table** view. Supports duplicate, undo delete, and CSV export.
   - **Categories Manager**: Create, edit, reorder, hide/show, color-tag, and icon-tag categories. Products safely reassign on delete, and changes sync instantaneously across the hero, showcase, filters, and footer.
   - **Portal Customizer**: Edit brand name, tagline, logo mode, color theme, corner strictness (*Sharp / Balanced / Soft*), announcement bar, hero copy/image, and toggle every homepage section on or off.
   - **About Us, Plans & FAQ Editor**: Customize mission, origin story, founder quote, farm hub details, subscription discounts, and FAQs.
@@ -38,8 +39,8 @@
 python3 -m http.server 3000
 ```
 
-- **Open v2 (Enhanced Portal)**: `http://localhost:3000/goaura_v2.html`
-- **Open v1 (Classic App)**: `http://localhost:3000/index.html`
+- **Open GoAura v2 (Main)**: `http://localhost:3000/` (serves `index.html`)
+- **Open v1 Classic**: Switch to the `v1` branch and open `index.html`
 
 ---
 
