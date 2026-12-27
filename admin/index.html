@@ -140,6 +140,10 @@
       const [chatLogs, setChatLogs] = useState(() => DB.get(DB.KEYS.chatLogs, []));
       const [inquiries, setInquiries] = useState(() => DB.get(DB.KEYS.inquiries, []));
       const [activityLog, setActivityLog] = useState(() => DB.get(DB.KEYS.activityLog, []));
+      const [crmTasks, setCrmTasks] = useState(() => DB.get(DB.KEYS.crmTasks, []));
+      const [intentEvents, setIntentEvents] = useState(() => DB.get(DB.KEYS.intentEvents, []));
+      const [custTemplate, setCustTemplate] = useState(() => DB.get(DB.KEYS.customerTemplate, 'glassy'));
+      const [b2bTemplate, setB2bTemplate] = useState(() => DB.get(DB.KEYS.b2bTemplate, 'sheet'));
 
       useEffect(() => {
         document.body.dataset.adminTemplate = adminTemplate;
@@ -149,6 +153,18 @@
         setAdminTemplate(t);
         DB.set(DB.KEYS.adminTemplate, t);
         notify(`Switched Admin Studio to ${t} template`);
+      };
+      const applyCustTemplate = (t) => {
+        setCustTemplate(t);
+        DB.set(DB.KEYS.customerTemplate, t);
+        DB.recordActivity({ portal: 'admin', actor: adminUser?.name || 'Admin', action: 'Customer Template Changed', detail: t });
+        notify(`Customer Portal switched live to "${t}"`);
+      };
+      const applyB2bTemplate = (t) => {
+        setB2bTemplate(t);
+        DB.set(DB.KEYS.b2bTemplate, t);
+        DB.recordActivity({ portal: 'admin', actor: adminUser?.name || 'Admin', action: 'Partner Template Changed', detail: t });
+        notify(`Partner App switched live to "${t}"`);
       };
 
       useEffect(() => {
@@ -170,6 +186,10 @@
           if (key === DB.KEYS.chatLogs && val) setChatLogs(val);
           if (key === DB.KEYS.inquiries && val) setInquiries(val);
           if (key === DB.KEYS.activityLog && val) setActivityLog(val);
+          if (key === DB.KEYS.crmTasks && Array.isArray(val)) setCrmTasks(val);
+          if (key === DB.KEYS.intentEvents && Array.isArray(val)) setIntentEvents(val);
+          if (key === DB.KEYS.customerTemplate && val) setCustTemplate(val);
+          if (key === DB.KEYS.b2bTemplate && val) setB2bTemplate(val);
           if (key === DB.KEYS.adminUsers && Array.isArray(val)) setAdminUsers(val);
           if (key === DB.KEYS.currentAdmin) setAdminUser(val);
           if (key === DB.KEYS.adminTemplate && ['command', 'dense', 'atelier'].includes(val)) setAdminTemplate(val);
@@ -208,27 +228,33 @@
       const canB2b = perms.b2b !== false;
       const canAdmins = perms.admins !== false;
 
+      const pendingTasksCount = crmTasks.filter(t => t.status !== 'Completed').length;
+
       const custNav = [
         { id: 'overview', label: 'Dashboard', icon: 'barChart' },
+        { id: 'crm', label: 'CRM, Tasks & Intents', icon: 'check', badge: pendingTasksCount, alert: crmTasks.some(t => t.priority === 'Urgent' && t.status !== 'Completed') },
+        { id: 'controls', label: 'Templates & Visibility', icon: 'palette' },
         { id: 'cataloger', label: 'Catalog & Menu Editor', icon: 'layers', badge: products.length },
         { id: 'categories', label: 'Categories', icon: 'folder', badge: categories.length },
-        { id: 'customizer', label: 'UI & Content Customizer', icon: 'palette' },
+        { id: 'customizer', label: 'UI & Content Customizer', icon: 'settings' },
         { id: 'orders', label: 'Orders & Fulfillment', icon: 'bag', badge: orders.length },
-        { id: 'logins', label: 'Customers & CRM', icon: 'users', badge: customers.length },
+        { id: 'logins', label: 'Customers & Sessions', icon: 'users', badge: customers.length },
         { id: 'interactions', label: 'Quizzes, Chats & Leads', icon: 'message', badge: quizResults.filter(q => q.portal === 'customer').length + chatLogs.filter(c => c.portal === 'customer').length + inquiries.length },
         ...(canAdmins ? [{ id: 'admins', label: 'Admin Users & Roles', icon: 'shield', badge: adminUsers.length }] : []),
-        { id: 'system', label: 'Templates, DB & Security', icon: 'database' }
+        { id: 'system', label: 'DB & Security', icon: 'database' }
       ];
 
       const b2bNav = [
         { id: 'overview', label: 'B2B Dashboard', icon: 'barChart' },
-        { id: 'partners', label: 'Partner Approvals & CRM', icon: 'building', badge: pendingApprovals > 0 ? `${pendingApprovals} pending` : b2bAccounts.length, alert: pendingApprovals > 0 },
+        { id: 'crm', label: 'CRM, Tasks & Intents', icon: 'check', badge: pendingTasksCount, alert: crmTasks.some(t => t.priority === 'Urgent' && t.status !== 'Completed') },
+        { id: 'partners', label: 'Partner Approvals & Slabs', icon: 'building', badge: pendingApprovals > 0 ? `${pendingApprovals} pending` : b2bAccounts.length, alert: pendingApprovals > 0 },
+        { id: 'controls', label: 'Templates & Visibility', icon: 'palette' },
         { id: 'cataloger', label: 'Wholesale & Margins', icon: 'table', badge: products.filter(p => p.b2bEnabled !== false).length },
-        { id: 'quotes', label: 'RFQ & Quote Pipeline', icon: 'fileText', badge: quotes.length },
+        { id: 'quotes', label: 'RFQ & Slab Pipeline', icon: 'fileText', badge: quotes.length },
         { id: 'interactions', label: 'B2B Quiz & Bot Logs', icon: 'message', badge: quizResults.filter(q => q.portal === 'b2b').length + chatLogs.filter(c => c.portal === 'b2b').length },
-        { id: 'customizer', label: 'B2B Portal Settings', icon: 'settings' },
+        { id: 'customizer', label: 'B2B Pitch & Settings', icon: 'settings' },
         ...(canAdmins ? [{ id: 'admins', label: 'Admin Users & Roles', icon: 'shield', badge: adminUsers.length }] : []),
-        { id: 'system', label: 'Templates, DB & Security', icon: 'database' }
+        { id: 'system', label: 'DB & Security', icon: 'database' }
       ];
 
       const activeMode = (portalMode === 'customer' && !canCustomer) ? 'b2b' : (portalMode === 'b2b' && !canB2b) ? 'customer' : portalMode;
@@ -411,7 +437,7 @@
                 />
               )}
               {activeMode === 'b2b' && section === 'partners' && (
-                <B2bApprovalsPanel accounts={b2bAccounts} sessions={sessions.filter(s => s.portal === 'b2b')} quotes={quotes} notify={notify} />
+                <B2bApprovalsPanel accounts={b2bAccounts} adminUsers={adminUsers} sessions={sessions.filter(s => s.portal === 'b2b')} quotes={quotes} notify={notify} />
               )}
               {activeMode === 'b2b' && section === 'cataloger' && (
                 <B2bWholesaleCataloger products={products} saveProducts={saveProducts} notify={notify} />
@@ -424,6 +450,38 @@
               )}
               {activeMode === 'b2b' && section === 'customizer' && (
                 <B2bSettingsPanel settings={bSettings} saveSettings={saveBSettings} notify={notify} />
+              )}
+
+              {/* CRM, TASKS & INTENT INTELLIGENCE */}
+              {section === 'crm' && (
+                <CrmTasksPanel
+                  tasks={crmTasks}
+                  intents={intentEvents}
+                  adminUsers={adminUsers}
+                  customers={customers}
+                  partners={b2bAccounts}
+                  quotes={quotes}
+                  orders={orders}
+                  sessions={sessions}
+                  notify={notify}
+                />
+              )}
+
+              {/* ADMIN-ONLY PORTAL TEMPLATES & VISIBILITY CONTROL CENTER */}
+              {section === 'controls' && (
+                <PortalControlCenterPanel
+                  custTemplate={custTemplate}
+                  b2bTemplate={b2bTemplate}
+                  adminTemplate={adminTemplate}
+                  applyCustTemplate={applyCustTemplate}
+                  applyB2bTemplate={applyB2bTemplate}
+                  applyAdminTemplate={applyTemplate}
+                  cSettings={cSettings}
+                  saveCSettings={saveCSettings}
+                  bSettings={bSettings}
+                  saveBSettings={saveBSettings}
+                  notify={notify}
+                />
               )}
 
               {/* MULTI-ADMIN USERS & ROLES */}
@@ -1219,23 +1277,28 @@
       );
     }
 
-    function B2bApprovalsPanel({ accounts, sessions, quotes, notify }) {
+    function B2bApprovalsPanel({ accounts, adminUsers = [], sessions, quotes, notify }) {
       const [filter, setFilter] = useState('All');
       const [tiers, setTiers] = useState({});
       const [notes, setNotes] = useState({});
+      const [owners, setOwners] = useState({});
+      const [priceFlags, setPriceFlags] = useState({});
 
       const shown = accounts.filter(a => filter === 'All' || (a.approvalStatus || 'Pending') === filter);
+      const ownerOptions = ['Unassigned', ...adminUsers.filter(u => u.status === 'Active').map(u => u.name)];
 
       const act = (acct, status) => {
         const tierPct = Number(tiers[acct.uid] ?? acct.approvedTierPct ?? 5);
         const note = notes[acct.uid] !== undefined ? notes[acct.uid] : (acct.adminNote || '');
-        DB.updateB2bApproval(acct.uid || acct.email, status, tierPct, note);
-        notify(`${acct.businessName} → ${status}${status === 'Approved' ? ` (${tierPct}% tier)` : ''}`);
+        const owner = owners[acct.uid] !== undefined ? owners[acct.uid] : (acct.accountManager || 'Unassigned');
+        const showPrice = priceFlags[acct.uid] !== undefined ? priceFlags[acct.uid] : (status === 'Approved');
+        DB.updateB2bApproval(acct.uid || acct.email, status, tierPct, note, owner, showPrice);
+        notify(`${acct.businessName} → ${status}${status === 'Approved' ? ` (Slab ${tierPct}% • Owner: ${owner})` : ''}`);
       };
 
       const exportCsv = () => {
-        const hdr = ['Business', 'Contact', 'Email', 'Phone', 'Type', 'City', 'EstVolume', 'Status', 'TierPct', 'Logins', 'Note'];
-        const rows = shown.map(a => [a.businessName, a.name, a.email, a.phone, a.businessType, a.city, a.estWeeklyVolume, a.approvalStatus || 'Pending', a.approvedTierPct || 0, a.loginCount || 1, a.adminNote || ''].map(DB.csvCell).join(','));
+        const hdr = ['Business', 'Contact', 'Email', 'Phone', 'Type', 'City', 'EstVolume', 'Status', 'CommissionSlabPct', 'ExactPricesVisible', 'AccountManager', 'Logins', 'Note'];
+        const rows = shown.map(a => [a.businessName, a.name, a.email, a.phone, a.businessType, a.city, a.estWeeklyVolume, a.approvalStatus || 'Pending', a.approvedTierPct || 0, a.showExactPricing ? 'Yes' : 'No', a.accountManager || 'Unassigned', a.loginCount || 1, a.adminNote || ''].map(DB.csvCell).join(','));
         DB.downloadFile([hdr.join(','), ...rows].join('\n'), 'goaura_b2b_partners.csv', 'text/csv');
         notify('Exported B2B Partners CSV');
       };
@@ -1260,32 +1323,43 @@
               const st = a.approvalStatus || 'Pending';
               const curTier = Number(tiers[a.uid] ?? a.approvedTierPct ?? 5);
               const curNote = notes[a.uid] !== undefined ? notes[a.uid] : (a.adminNote || '');
+              const curOwner = owners[a.uid] !== undefined ? owners[acctOwnerKey(a)] || owners[a.uid] : (a.accountManager || 'Unassigned');
+              const curShowPrice = priceFlags[a.uid] !== undefined ? priceFlags[a.uid] : (a.showExactPricing === true);
               const pQuotes = quotes.filter(q => (a.email && q.email === a.email) || q.businessName === a.businessName).length;
               return (
                 <div key={a.uid || a.email} className={`card p-5 space-y-3 border-l-4 ${st === 'Approved' ? 'border-l-botanical' : st === 'Pending' ? 'border-l-amber-500' : 'border-l-red-400'}`}>
-                  <div className="flex flex-col md:flex-row justify-between gap-3">
+                  <div className="flex flex-col lg:flex-row justify-between gap-4">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <strong className="display text-xl text-forestDeep">{a.businessName}</strong>
                         <span className={`px-2 py-0.5 rounded mono text-[10px] uppercase font-bold ${st === 'Approved' ? 'bg-botanical text-white' : st === 'Pending' ? 'bg-amber-100 text-amber-900' : 'bg-red-100 text-red-700'}`}>{st}</span>
                         <span className="px-2 py-0.5 rounded bg-ivory border text-[10px] font-bold">{a.businessType || 'Hospitality'}</span>
+                        <span className="px-2 py-0.5 rounded bg-sage/60 text-forestDeep text-[10px] font-bold">Owner: {a.accountManager || 'Unassigned'}</span>
                       </div>
                       <div className="mono text-[11px] text-slateInk mt-1">{a.name} • {a.email} • {a.phone || '—'} • {a.city}</div>
-                      <div className="text-[11px] text-botanical mt-0.5">Est. Volume: {a.estWeeklyVolume || '—'} • Logins: {a.loginCount || 1} • RFQs: {pQuotes} • Template: {a.template || 'sheet'}</div>
+                      <div className="text-[11px] text-botanical mt-0.5">Est. Volume: {a.estWeeklyVolume || '—'} • Logins: {a.loginCount || 1} • RFQs: {pQuotes} • Exact Prices: {a.showExactPricing ? 'Unlocked' : 'Hidden'}</div>
                       {a.notes && <div className="text-[11px] italic text-slateInk mt-1">Partner note: "{a.notes}"</div>}
                     </div>
-                    <div className="flex flex-col gap-2 shrink-0 min-w-[260px]">
-                      <div className="flex items-center gap-2 text-xs">
-                        <label className="font-bold text-[10px] uppercase text-slateInk whitespace-nowrap">Tier %</label>
-                        <select value={curTier} onChange={e => setTiers({ ...tiers, [a.uid]: Number(e.target.value) })} className="inp px-2 py-1 text-xs font-bold mono flex-1">
-                          <option value={5}>5% Café Starter</option>
-                          <option value={10}>10% Kitchen Partner</option>
-                          <option value={15}>15% Executive Contract</option>
+                    <div className="flex flex-col gap-2 shrink-0 min-w-[290px]">
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <select value={curTier} onChange={e => setTiers({ ...tiers, [a.uid]: Number(e.target.value) })} className="inp px-2 py-1 text-[11px] font-bold mono">
+                          <option value={0}>0% Standard</option>
+                          <option value={5}>5% Café Slab</option>
+                          <option value={10}>10% Kitchen Slab</option>
+                          <option value={15}>15% Executive Slab</option>
+                          <option value={20}>20% Enterprise Slab</option>
+                        </select>
+                        <select value={curOwner} onChange={e => setOwners({ ...owners, [a.uid]: e.target.value })} className="inp px-2 py-1 text-[11px] font-semibold">
+                          {ownerOptions.map(n => <option key={n} value={n}>{n}</option>)}
                         </select>
                       </div>
+                      <label className="flex items-center gap-2 text-[11px] font-semibold cursor-pointer">
+                        <input type="checkbox" checked={curShowPrice} onChange={e => setPriceFlags({ ...priceFlags, [a.uid]: e.target.checked })} className="accent-forest" />
+                        <span>Unlock exact wholesale rates &amp; commission slab</span>
+                      </label>
                       <input value={curNote} onChange={e => setNotes({ ...notes, [a.uid]: e.target.value })} placeholder="Admin review note (visible to partner)…" className="inp px-2.5 py-1.5 text-[11px]" />
                       <div className="flex gap-1.5">
-                        <button onClick={() => act(a, 'Approved')} className="flex-1 py-1.5 rounded bg-botanical text-white text-[11px] font-bold cursor-pointer hover:bg-forest">Approve &amp; Unlock</button>
+                        <button onClick={() => act(a, 'Approved')} className="flex-1 py-1.5 rounded bg-botanical text-white text-[11px] font-bold cursor-pointer hover:bg-forest">Save / Approve</button>
                         <button onClick={() => act(a, 'Rejected')} className="px-3 py-1.5 rounded border border-red-200 text-red-600 text-[11px] font-bold cursor-pointer hover:bg-red-50">Reject</button>
                         <button onClick={() => act(a, 'Suspended')} className="px-2.5 py-1.5 rounded border border-slate-300 text-slate-600 text-[11px] font-bold cursor-pointer">Suspend</button>
                       </div>
@@ -1298,6 +1372,7 @@
         </div>
       );
     }
+    function acctOwnerKey(a) { return a.uid; }
 
     function B2bWholesaleCataloger({ products, saveProducts, notify }) {
       const upd = (id, patch) => saveProducts(products.map(p => p.id === id ? { ...p, ...patch } : p));
@@ -1461,6 +1536,302 @@
             ))}
           </div>
         </form>
+      );
+    }
+
+    /* ---------------- CRM, TASKS, OWNERSHIP & INTENT INTELLIGENCE ---------------- */
+    function CrmTasksPanel({ tasks, intents, adminUsers, customers, partners, quotes, orders, sessions, notify }) {
+      const [statusFilter, setStatusFilter] = useState('All');
+      const [ownerFilter, setOwnerFilter] = useState('All');
+      const [form, setForm] = useState({
+        title: '',
+        category: 'Follow-up',
+        priority: 'High',
+        assigneeName: adminUsers[0]?.name || 'Unassigned',
+        linkedType: 'Partner',
+        linkedName: '',
+        dueDate: new Date().toISOString().slice(0, 10),
+        notes: ''
+      });
+
+      const ownerOptions = ['Unassigned', ...adminUsers.filter(u => u.status === 'Active').map(u => u.name)];
+      const filteredTasks = tasks.filter(t => {
+        if (statusFilter !== 'All' && t.status !== statusFilter) return false;
+        if (ownerFilter !== 'All' && t.assigneeName !== ownerFilter) return false;
+        return true;
+      });
+
+      const pendingCount = tasks.filter(t => t.status === 'Pending').length;
+      const inProgCount = tasks.filter(t => t.status === 'In Progress').length;
+      const urgentCount = tasks.filter(t => t.priority === 'Urgent' && t.status !== 'Completed').length;
+      const unassignedCount = tasks.filter(t => t.assigneeName === 'Unassigned' && t.status !== 'Completed').length;
+
+      const intentCounts = useMemo(() => {
+        const map = {};
+        intents.forEach(i => { map[i.intent] = (map[i.intent] || 0) + 1; });
+        return Object.entries(map).sort((a, b) => b[1] - a[1]);
+      }, [intents]);
+      const maxIntent = Math.max(1, ...intentCounts.map(x => x[1]));
+
+      const addTask = (e) => {
+        e.preventDefault();
+        if (!form.title.trim()) return;
+        DB.createCrmTask(form);
+        setForm(f => ({ ...f, title: '', linkedName: '', notes: '' }));
+        notify('CRM task created & assigned!');
+      };
+
+      const exportTasksCsv = () => {
+        const hdr = ['ID', 'Title', 'Category', 'Priority', 'Status', 'Assignee', 'LinkedType', 'LinkedName', 'DueDate', 'Notes'];
+        const rows = filteredTasks.map(t => [t.id, t.title, t.category, t.priority, t.status, t.assigneeName, t.linkedType, t.linkedName, t.dueDate, t.notes].map(DB.csvCell).join(','));
+        DB.downloadFile([hdr.join(','), ...rows].join('\n'), 'goaura_crm_tasks.csv', 'text/csv');
+        notify('Exported CRM Tasks CSV');
+      };
+
+      return (
+        <div className="space-y-5">
+          {/* Executive Pending & Responsibility KPI Strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
+            {[
+              ['Pending Tasks', pendingCount, 'text-amber-700'],
+              ['In Progress', inProgCount, 'text-botanical'],
+              ['Urgent Open', urgentCount, 'text-red-600'],
+              ['Unassigned', unassignedCount, 'text-goldDark'],
+              ['Pending Partners', partners.filter(p => (p.approvalStatus || 'Pending') === 'Pending').length, 'text-amber-800'],
+              ['Intent Signals', intents.length, 'text-forestDeep']
+            ].map(([lbl, val, cls]) => (
+              <div key={lbl} className="card p-4">
+                <div className="mono text-[9px] uppercase text-slateInk font-bold">{lbl}</div>
+                <div className={`display text-2xl font-bold mt-1 ${cls}`}>{val}</div>
+              </div>
+            ))}
+          </div>
+
+          <div className="grid lg:grid-cols-[1.35fr_0.65fr] gap-5 items-start">
+            {/* Task & Ownership Board */}
+            <div className="space-y-3">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <div className="flex flex-wrap gap-2">
+                  <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} className="inp px-2.5 py-1.5 text-xs font-bold bg-white">
+                    {['All', 'Pending', 'In Progress', 'Blocked', 'Completed'].map(s => <option key={s}>{s}</option>)}
+                  </select>
+                  <select value={ownerFilter} onChange={e => setOwnerFilter(e.target.value)} className="inp px-2.5 py-1.5 text-xs font-semibold bg-white">
+                    <option value="All">All Owners</option>
+                    {ownerOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+                <button onClick={exportTasksCsv} className="px-3 py-1.5 rounded-lg border bg-white text-xs font-bold text-forestDeep cursor-pointer">Export Tasks CSV</button>
+              </div>
+
+              {!filteredTasks.length ? (
+                <div className="card p-10 text-center text-xs text-slateInk">No tasks match the selected filters.</div>
+              ) : filteredTasks.map(t => (
+                <div key={t.id} className={`card p-4 space-y-2.5 border-l-4 ${t.status === 'Completed' ? 'border-l-botanical opacity-70' : t.priority === 'Urgent' ? 'border-l-red-500' : t.priority === 'High' ? 'border-l-amber-500' : 'border-l-gold'}`}>
+                  <div className="flex flex-wrap justify-between items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[10px] mb-1">
+                        <span className={`px-1.5 py-0.5 rounded font-bold uppercase mono ${t.priority === 'Urgent' ? 'bg-red-100 text-red-700' : t.priority === 'High' ? 'bg-amber-100 text-amber-900' : 'bg-ivory border text-slateInk'}`}>{t.priority}</span>
+                        <span className="px-1.5 py-0.5 rounded bg-sage text-botanical font-bold">{t.category}</span>
+                        {t.linkedName && <span className="text-slateInk">• {t.linkedType}: <strong>{t.linkedName}</strong></span>}
+                        {t.dueDate && <span className="mono text-slateInk">• Due {t.dueDate}</span>}
+                      </div>
+                      <div className="font-bold text-sm text-forestDeep">{t.title}</div>
+                      {t.notes && <div className="text-[11px] text-slateInk mt-0.5">{t.notes}</div>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] shrink-0">
+                      <select value={t.assigneeName} onChange={e => { DB.updateCrmTask(t.id, { assigneeName: e.target.value }); notify(`Reassigned → ${e.target.value}`); }} className="inp px-2 py-1 font-semibold max-w-[160px]">
+                        {ownerOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                      </select>
+                      <select value={t.status} onChange={e => { DB.updateCrmTask(t.id, { status: e.target.value }); notify(`Task → ${e.target.value}`); }} className="inp px-2 py-1 font-bold">
+                        {['Pending', 'In Progress', 'Blocked', 'Completed'].map(s => <option key={s}>{s}</option>)}
+                      </select>
+                      <button onClick={() => { DB.deleteCrmTask(t.id); notify('Task removed'); }} className="text-red-600 font-bold px-1.5 cursor-pointer">×</button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Assign New Task Form */}
+            <form onSubmit={addTask} className="card p-5 space-y-3 text-xs sticky top-20">
+              <h3 className="display text-xl font-bold text-forestDeep">Assign New CRM Task</h3>
+              <input required value={form.title} onChange={e => setForm({ ...form, title: e.target.value })} placeholder="Task title (e.g. Call chef for slab) *" className="w-full inp px-3 py-2" />
+              <div className="grid grid-cols-2 gap-2">
+                <select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })} className="inp px-2.5 py-2 font-semibold">
+                  {['Commission Slab', 'Approval', 'Sample Drop', 'Follow-up', 'Fulfillment', 'Support'].map(c => <option key={c}>{c}</option>)}
+                </select>
+                <select value={form.priority} onChange={e => setForm({ ...form, priority: e.target.value })} className="inp px-2.5 py-2 font-bold">
+                  {['Urgent', 'High', 'Normal', 'Low'].map(p => <option key={p}>{p}</option>)}
+                </select>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <select value={form.assigneeName} onChange={e => setForm({ ...form, assigneeName: e.target.value })} className="inp px-2.5 py-2 font-semibold">
+                  {ownerOptions.map(n => <option key={n} value={n}>{n}</option>)}
+                </select>
+                <input type="date" value={form.dueDate} onChange={e => setForm({ ...form, dueDate: e.target.value })} className="inp px-2.5 py-2 mono" />
+              </div>
+              <div className="grid grid-cols-[100px_1fr] gap-2">
+                <select value={form.linkedType} onChange={e => setForm({ ...form, linkedType: e.target.value })} className="inp px-2 py-2 font-semibold">
+                  {['Partner', 'Customer', 'RFQ', 'Order'].map(x => <option key={x}>{x}</option>)}
+                </select>
+                <input value={form.linkedName} onChange={e => setForm({ ...form, linkedName: e.target.value })} placeholder="Linked name / ID" className="inp px-2.5 py-2" />
+              </div>
+              <textarea rows="2" value={form.notes} onChange={e => setForm({ ...form, notes: e.target.value })} placeholder="Action details / checklist…" className="w-full inp p-2.5"></textarea>
+              <button type="submit" className="w-full gold-btn py-2.5 cursor-pointer">+ Create &amp; Assign Task</button>
+            </form>
+          </div>
+
+          {/* Intent Intelligence + Session Insights */}
+          <div className="grid lg:grid-cols-[0.85fr_1.15fr] gap-5">
+            <div className="card p-5 space-y-3">
+              <h2 className="display text-xl font-bold text-forestDeep">User &amp; Partner Intent Breakdown</h2>
+              <p className="text-[11px] text-slateInk">Automatically detected from quiz choices, chatbot topics, commission slab forms, and orders.</p>
+              {!intentCounts.length ? <p className="text-xs text-slateInk">No intent signals recorded yet.</p> : intentCounts.map(([lbl, cnt]) => (
+                <div key={lbl} className="space-y-1 text-xs">
+                  <div className="flex justify-between"><span className="font-semibold text-forestDeep">{lbl}</span><span className="mono text-botanical font-bold">{cnt}</span></div>
+                  <div className="h-2 rounded-full bg-ivory overflow-hidden"><div className="h-full bg-forest rounded-full" style={{ width: `${(cnt / maxIntent) * 100}%` }}></div></div>
+                </div>
+              ))}
+            </div>
+            <div className="card overflow-x-auto">
+              <div className="px-4 py-3 border-b bg-ivory font-bold text-xs text-forestDeep">Live Intent Stream ({intents.length})</div>
+              <table className="w-full text-left text-[11px]">
+                <thead className="bg-white mono text-[9px] uppercase border-b"><tr><th className="p-2.5">Portal</th><th className="p-2.5">Actor</th><th className="p-2.5">Detected Intent</th><th className="p-2.5">Source</th><th className="p-2.5">Detail</th></tr></thead>
+                <tbody className="divide-y">
+                  {intents.slice(0, 15).map(i => (
+                    <tr key={i.id}>
+                      <td className="p-2.5"><span className={`px-1.5 py-0.5 rounded mono text-[9px] uppercase font-bold ${i.portal === 'b2b' ? 'bg-gold/25 text-goldDark' : 'bg-sage text-botanical'}`}>{i.portal}</span></td>
+                      <td className="p-2.5 font-bold text-forestDeep">{i.actor}</td>
+                      <td className="p-2.5 font-semibold text-botanical">{i.intent}</td>
+                      <td className="p-2.5 mono text-[10px] text-slateInk">{i.source}</td>
+                      <td className="p-2.5 text-slateInk truncate max-w-[200px]">{i.detail}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    /* ---------------- ADMIN-ONLY TEMPLATES & VISIBILITY CONTROL CENTER ---------------- */
+    function PortalControlCenterPanel({ custTemplate, b2bTemplate, adminTemplate, applyCustTemplate, applyB2bTemplate, applyAdminTemplate, cSettings, saveCSettings, bSettings, saveBSettings, notify }) {
+      const cVis = { ...(D.DEFAULT_CUSTOMER_SETTINGS.visibility || {}), ...(cSettings.visibility || {}) };
+      const toggleCVis = (k) => {
+        saveCSettings({ ...cSettings, visibility: { ...cVis, [k]: !cVis[k] } });
+        notify(`Customer setting "${k}" updated live!`);
+      };
+      const toggleBFlag = (k) => {
+        saveBSettings({ ...bSettings, [k]: !bSettings[k] });
+        notify(`Partner App setting "${k}" updated live!`);
+      };
+
+      const TemplateRow = ({ title, subtitle, active, items, onPick }) => (
+        <div className="card p-5 space-y-3">
+          <div>
+            <h3 className="display text-xl font-bold text-forestDeep">{title}</h3>
+            <p className="text-[11px] text-slateInk">{subtitle}</p>
+          </div>
+          <div className="grid sm:grid-cols-3 gap-3">
+            {items.map(([id, name, desc, bg]) => (
+              <button key={id} onClick={() => onPick(id)} className={`p-3.5 rounded-xl border-2 text-left cursor-pointer transition-all ${active === id ? 'border-botanical bg-sage/55 shadow-sm' : 'border-forestDeep/10 bg-white hover:border-gold'}`}>
+                <div className="h-9 rounded-lg mb-2.5 border border-black/10" style={{ background: bg }}></div>
+                <div className="font-bold text-xs text-forestDeep flex justify-between items-center">
+                  <span>{name}</span>
+                  {active === id && <span className="text-[9px] px-1.5 py-0.5 rounded bg-botanical text-white uppercase mono">Active</span>}
+                </div>
+                <div className="text-[10px] text-slateInk mt-1 leading-snug">{desc}</div>
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+
+      return (
+        <div className="space-y-5">
+          <div className="card p-4 bg-forestDeep text-goldLight text-xs border border-gold/30">
+            <strong>Admin-Only Control:</strong> Customers and Partners cannot switch layout templates — they only get a clean <strong>Light / Dark Mode</strong> toggle. Every change below pushes live to open tabs instantly.
+          </div>
+
+          <TemplateRow
+            title="Customer Portal Template ( / )"
+            subtitle="Controls the visual architecture seen by all retail visitors (default: v1 Glassmorphism)."
+            active={custTemplate}
+            onPick={applyCustTemplate}
+            items={[
+              ['glassy', 'Glassy Botanical (v1)', 'Signature frosted glass, floating orbs & botanical luxury', 'linear-gradient(135deg,#F8F7F0,#CBE0B6)'],
+              ['sanctuary', 'Emerald Sanctuary', 'Deep forest night luxury with luminous gold accents', 'linear-gradient(135deg,#061F10,#1F6B3A)'],
+              ['minimal', 'Minimal Crisp', 'Sharp editorial white cards & minimalist borders', 'linear-gradient(135deg,#FFFFFF,#E9F1E2)']
+            ]}
+          />
+
+          <TemplateRow
+            title="Partner App / B2B Template ( /b2b/ )"
+            subtitle="Controls how cultivars, pitch details & approved pricing appear on the Partner App."
+            active={b2bTemplate}
+            onPick={applyB2bTemplate}
+            items={[
+              ['sheet', 'Executive Sheet', 'Structured architectural table with culinary specs & quotes', 'linear-gradient(135deg,#062011,#B79B58)'],
+              ['gallery', 'Chef Gallery', 'Visual plating cards with photography & dish pairings', 'linear-gradient(135deg,#1F6B3A,#E5D3A0)'],
+              ['express', 'Compact Express', 'Dense rapid-ordering grid for repeat approved buyers', 'linear-gradient(135deg,#121B14,#8DBF45)']
+            ]}
+          />
+
+          <TemplateRow
+            title="Admin Studio Template ( /admin/ )"
+            subtitle="Choose your personal Admin control center aesthetic."
+            active={adminTemplate}
+            onPick={applyAdminTemplate}
+            items={[
+              ['command', 'Executive Command', 'Deep forest sidebar & crisp white cards', 'linear-gradient(135deg,#062011,#F3F4EE)'],
+              ['dense', 'Dense Operations', 'High-density slate ops console & mono KPIs', 'linear-gradient(135deg,#0D1B16,#E9EEF0)'],
+              ['atelier', 'Editorial Atelier', 'Warm ivory parchment sidebar & champagne gold', 'linear-gradient(135deg,#F2E8D5,#C7AC68)']
+            ]}
+          />
+
+          <div className="grid lg:grid-cols-2 gap-5">
+            <div className="card p-5 space-y-3 text-xs">
+              <h3 className="display text-xl font-bold text-forestDeep">Customer Portal Feature Access</h3>
+              <p className="text-[11px] text-slateInk">Decide exactly what customers are allowed to see and interact with.</p>
+              {[
+                ['showPricing', 'Show retail pack prices & Add to Basket'],
+                ['showQuiz', 'Show 4-Step Interactive Green Quiz'],
+                ['showChatbot', 'Show Broccy AI Concierge Chatbot'],
+                ['showBoxes', 'Show Custom Tasting Box Builder'],
+                ['showSubscriptions', 'Show Subscriptions Club Plans'],
+                ['showNotebook', 'Show 19-Page Field Guide Flipbook'],
+                ['showB2bLink', 'Show Footer Link to Partner Portal']
+              ].map(([k, lbl]) => (
+                <label key={k} className="flex items-center justify-between p-2.5 rounded-lg bg-ivory border cursor-pointer">
+                  <span className="font-semibold text-forestDeep">{lbl}</span>
+                  <input type="checkbox" checked={cVis[k] !== false} onChange={() => toggleCVis(k)} className="accent-forest w-4 h-4" />
+                </label>
+              ))}
+            </div>
+
+            <div className="card p-5 space-y-3 text-xs">
+              <h3 className="display text-xl font-bold text-forestDeep">Partner App Pricing &amp; Pitch Visibility</h3>
+              <p className="text-[11px] text-slateInk">By default, wholesale prices &amp; commission slabs stay <strong>OFF</strong> publicly — partners must request slabs for Admin review.</p>
+              {[
+                ['showPublicWholesalePrices', 'Expose exact wholesale rates publicly (unapproved visitors)'],
+                ['showCommissionSlabs', 'Expose commission slab % tiers publicly'],
+                ['showGeneralRetailRef', 'Show general retail reference price note'],
+                ['showPitchDeck', 'Show 19-Page Official Pitch Booklet & PDF Download'],
+                ['showUseCases', 'Show Culinary Use-Cases & Business Pitch Cards']
+              ].map(([k, lbl]) => (
+                <label key={k} className="flex items-center justify-between p-2.5 rounded-lg bg-ivory border cursor-pointer">
+                  <span className="font-semibold text-forestDeep">{lbl}</span>
+                  <input type="checkbox" checked={k.startsWith('showPublic') || k === 'showCommissionSlabs' ? bSettings[k] === true : bSettings[k] !== false} onChange={() => toggleBFlag(k)} className="accent-forest w-4 h-4" />
+                </label>
+              ))}
+              <div className="pt-2">
+                <label className="font-bold block mb-1">General Reference Pricing Note (Shown to Unapproved Partners)</label>
+                <textarea rows="2" value={bSettings.generalPriceNote || ''} onChange={e => saveBSettings({ ...bSettings, generalPriceNote: e.target.value })} className="w-full inp p-2.5 text-[11px]"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
       );
     }
 

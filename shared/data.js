@@ -66,6 +66,15 @@
       recipes: true,
       journal: true,
       aboutUs: true
+    },
+    visibility: {
+      showPricing: true,
+      showQuiz: true,
+      showChatbot: true,
+      showBoxes: true,
+      showSubscriptions: true,
+      showNotebook: true,
+      showB2bLink: true
     }
   };
 
@@ -73,12 +82,12 @@
     brandName: 'GoAura Hospitality',
     tagline: 'Commercial Microgreens Supply',
     showAnnouncement: true,
-    announcement: 'CHEF & CAFÉ DISPATCH: Order by 5:00 PM for next-morning cold-chain tray delivery across Bangalore. MOQ starts at 3 trays.',
-    heroEyebrow: 'Bangalore B2B & HoReCa Desk • Cold-Chain Reliability',
+    announcement: 'HOSPITALITY SUPPLY DESK: Request a complimentary chef tasting flight & custom commission slab for your Bangalore kitchen.',
+    heroEyebrow: 'Bangalore B2B & HoReCa Pitch • Living Urban Micro-Farm',
     heroLine1: 'Consistent trays.',
     heroAccent: 'Plating-grade',
     heroLine2: 'precision.',
-    heroSubtitle: 'Dedicated wholesale supply for fine-dining kitchens, boutique cafés, cloud kitchens, wellness bars, and corporate dining programs. Uniform stem height, batch-dated labels, and flexible standing orders.',
+    heroSubtitle: 'Everything your kitchen needs to know about living microgreens — cultivars, flavor profiles, culinary applications, shelf life, and cold-chain reliability. Request a custom wholesale commission slab tailored to your weekly volume.',
     heroImage: 'greens_photos/luxury_plating.jpg',
     whatsapp: '919380252292',
     phoneDisplay: '+91 93802 52292',
@@ -87,12 +96,25 @@
     deliveryCutoff: '5:00 PM daily for next-morning 6:30–9:30 AM kitchen drop',
     minOrderValue: 1200,
     minOrderTrays: 3,
+    showPublicWholesalePrices: false,
+    showCommissionSlabs: false,
+    showGeneralRetailRef: true,
+    showPitchDeck: true,
+    showUseCases: true,
+    generalPriceNote: 'General retail reference packs range around ₹110–₹160 (40g) and ₹200–₹290 (80g). Exact wholesale tray pricing and volume commission slabs are shared by your GoAura account manager after approving your kitchen profile.',
+    pitchUseCases: [
+      { id: 'uc_fine', title: 'Fine Dining & Tasting Menus', subtitle: 'Color contrast & delicate aromatic finishes', dishes: 'Crudo, carpaccio, seared scallops, espuma plates, herb-crusted mains & amuse-bouche', picks: ['Red Amaranth', 'Basil', 'Radish', 'Beetroot'], edge: 'Uniform stem height, ruby/magenta contrast, zero wilting under pass lights.' },
+      { id: 'uc_cafe', title: 'Boutique Cafés & All-Day Brunch', subtitle: 'Instagram-ready plates with real nutrition', dishes: 'Sourdough avocado toast, eggs benedict, smoothie bowls, burrata tartines & wraps', picks: ['Broccoli', 'Sunflower', 'Pea Shoot', 'Kale'], edge: 'Crisp bite & mild sweetness loved by everyday brunch guests — 7–10 day chilled life.' },
+      { id: 'uc_asian', title: 'Asian, Ramen & Poke Kitchens', subtitle: 'Sharp peppery lift & vivid visual garnish', dishes: 'Poke bowls, bao buns, ramen, sushi platters, Thai curries & crispy tofu bowls', picks: ['Radish', 'Mustard', 'Coriander', 'Cabbage'], edge: 'Concentrated wasabi-pepper heat & citrus aroma using just 2–4g per plate.' },
+      { id: 'uc_indian', title: 'Modern Indian & Cloud Kitchens', subtitle: 'Heirloom intensity on hot finishing plates', dishes: 'Dal makhani bowls, chaat plating, tandoor platters, millet khichdi & gourmet thalis', picks: ['Fenugreek', 'Coriander', 'Mustard', 'Spinach'], edge: 'Familiar Ayurvedic flavors elevated into fresh living garnishes with traceable seed lots.' },
+      { id: 'uc_wellness', title: 'Hotels, Wellness Bars & Catering', subtitle: 'High-volume functional greens & live rituals', dishes: 'Cold-pressed shots, buffet salad bars, detox flights, corporate dining & banquet plating', picks: ['Wheatgrass', 'Broccoli', 'Chia', 'Mung Bean'], edge: 'Tamper-evident food-grade trays, batch-dated labels & morning Bangalore cold-chain drop.' }
+    ],
     volumeDiscounts: [
       { minQty: 5, pct: 5, label: 'Café Starter (5+ trays/wk)' },
       { minQty: 12, pct: 10, label: 'Kitchen Partner (12+ trays/wk)' },
       { minQty: 25, pct: 15, label: 'Executive Contract (25+ trays/wk)' }
     ],
-    paymentTerms: 'Weekly Consolidated Invoice • UPI / Bank Transfer • Net-7 for Contract Partners',
+    paymentTerms: 'Weekly Consolidated Invoice • UPI / Bank Transfer • Net-7 for Approved Contract Partners',
     samplePolicy: 'Complimentary tasting flight (3 × 80g chef sample boxes) for verified Bangalore hospitality kitchens.',
     complianceNote: 'Traceable Seed Lot • Filtered Water Hydro-Clean Cultivation • Food-Grade Tamper-Evident Trays',
     copyrightText: '© 2026 GoAura Hospitality Supply. All rights reserved.'

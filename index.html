@@ -232,6 +232,76 @@
       box-shadow: 0 10px 24px rgba(11, 61, 32, 0.08);
       border-color: #0B3D20;
     }
+
+    /* ---- Customer Dark / Light Mode (Preserves Admin-selected Glassmorphism / Template) ---- */
+    body[data-theme="dark"] {
+      background: radial-gradient(circle at 12% 8%, rgba(141, 191, 69, 0.16), transparent 36%),
+                  radial-gradient(circle at 88% 18%, rgba(183, 155, 88, 0.14), transparent 38%),
+                  #05160C;
+      color: #EFF4EA;
+    }
+    body[data-theme="dark"] .glass {
+      background: rgba(11, 38, 22, 0.66);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(232, 216, 166, 0.22);
+      box-shadow: 0 16px 44px rgba(0, 0, 0, 0.42);
+      color: #EFF4EA;
+    }
+    body[data-theme="dark"] .glass-soft {
+      background: rgba(14, 46, 27, 0.58);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      border: 1px solid rgba(141, 191, 69, 0.20);
+      color: #E7F0DF;
+    }
+    body[data-theme="dark"] .text-forest { color: #F2F6EE !important; }
+    body[data-theme="dark"] .text-forest\/75,
+    body[data-theme="dark"] .text-forest\/70,
+    body[data-theme="dark"] .text-forest\/65,
+    body[data-theme="dark"] .text-forest\/60,
+    body[data-theme="dark"] .text-forest\/50 { color: rgba(232, 240, 226, 0.72) !important; }
+    body[data-theme="dark"] .text-botanical { color: #A6D65B !important; }
+    body[data-theme="dark"] .gradient-text {
+      background: linear-gradient(125deg, #E8D8A6 0%, #9FD34E 60%, #FFFFFF 100%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    body[data-theme="dark"] .bg-white\/85,
+    body[data-theme="dark"] .bg-white\/80,
+    body[data-theme="dark"] .bg-white\/90,
+    body[data-theme="dark"] .bg-white\/50 {
+      background: rgba(15, 50, 30, 0.78) !important;
+      border-color: rgba(232, 216, 166, 0.18) !important;
+      color: #F2F6EE !important;
+    }
+    body[data-theme="dark"] .bg-sage,
+    body[data-theme="dark"] .bg-sage\/70,
+    body[data-theme="dark"] .bg-sage\/80,
+    body[data-theme="dark"] .bg-sage\/85,
+    body[data-theme="dark"] .bg-sage\/90 {
+      background: rgba(141, 191, 69, 0.20) !important;
+      color: #F2F6EE !important;
+    }
+    body[data-theme="dark"] button.bg-white,
+    body[data-theme="dark"] a.bg-white,
+    body[data-theme="dark"] .bg-white.text-forest {
+      background: rgba(18, 60, 35, 0.90) !important;
+      color: #F2F6EE !important;
+      border-color: rgba(232, 216, 166, 0.30) !important;
+    }
+    body[data-theme="dark"] input,
+    body[data-theme="dark"] textarea,
+    body[data-theme="dark"] select {
+      background: rgba(9, 34, 19, 0.9) !important;
+      color: #F2F6EE !important;
+      border-color: rgba(232, 216, 166, 0.25) !important;
+    }
+    body[data-theme="dark"] .modal-sheet {
+      background: #082313 !important;
+      color: #F2F6EE !important;
+    }
   </style>
 </head>
 <body>
@@ -254,12 +324,10 @@
       const [quizResults, setQuizResults] = useState(() => DB.get(DB.KEYS.quizResults, []));
       const [currentUser, setCurrentUser] = useState(() => DB.get(DB.KEYS.currentCustomer, null));
       const [template, setTemplate] = useState(() => {
-        const qp = new URLSearchParams(window.location.search).get('template');
-        const valid = ['glassy', 'sanctuary', 'minimal'];
-        if (qp && valid.includes(qp)) { DB.set(DB.KEYS.customerTemplate, qp); return qp; }
         const saved = DB.get(DB.KEYS.customerTemplate, 'glassy');
-        return valid.includes(saved) ? saved : 'glassy';
+        return ['glassy', 'sanctuary', 'minimal'].includes(saved) ? saved : 'glassy';
       });
+      const [theme, setTheme] = useState(() => DB.get(DB.KEYS.customerTheme, 'light') === 'dark' ? 'dark' : 'light');
       const [dbMode, setDbMode] = useState('local');
 
       const [activeTab, setActiveTab] = useState('home'); // home | pantry | boxes | guide | about
@@ -281,12 +349,18 @@
         document.body.dataset.template = template;
       }, [template]);
 
-      const applyTemplate = (t) => {
-        setTemplate(t);
-        DB.set(DB.KEYS.customerTemplate, t);
-        const names = { glassy: 'Glassy Botanical', sanctuary: 'Emerald Sanctuary', minimal: 'Minimal Crisp' };
-        notify(`Switched to ${names[t] || t} template`);
+      useEffect(() => {
+        document.body.dataset.theme = theme;
+      }, [theme]);
+
+      const toggleTheme = () => {
+        const next = theme === 'dark' ? 'light' : 'dark';
+        setTheme(next);
+        DB.set(DB.KEYS.customerTheme, next);
+        notify(next === 'dark' ? 'Dark mode enabled' : 'Light mode enabled');
       };
+
+      const vis = { ...(D.DEFAULT_CUSTOMER_SETTINGS.visibility || {}), ...(settings.visibility || {}) };
 
       // Live Firebase check + real-time BroadcastChannel sync across Admin Studio tabs
       useEffect(() => {
@@ -355,6 +429,14 @@
           action: 'Order Placed',
           detail: `${order.id} • ₹${cartTotal} (${cart.length} line items)`
         });
+        DB.recordIntent({
+          portal: 'customer',
+          actor: currentUser.name,
+          contact: currentUser.email || currentUser.phone,
+          intent: 'Ready to Buy / Order',
+          source: 'checkout',
+          detail: `Order ${order.id} • ₹${cartTotal}`
+        });
         const lines = cart.map(x => `• ${x.p.name} ${x.size} × ${x.qty} = ₹${x.price * x.qty}`).join('%0A');
         const msg = `Hi ${settings.brandName}! 🌿%0AOrder ID: ${order.id}%0ACustomer: ${encodeURIComponent(currentUser.name)} (${currentUser.phone || currentUser.email})%0ADelivery: ${encodeURIComponent(currentUser.location || 'Bangalore')}%0A%0A${lines}%0A%0ATotal: ₹${cartTotal}`;
         setCart([]);
@@ -363,12 +445,9 @@
         window.open(`https://wa.me/${settings.whatsapp}?text=${msg}`, '_blank');
       };
 
-      const onVerifiedUser = (user, chosenTemplate) => {
-        const t = chosenTemplate || template || 'glassy';
-        const savedUser = { ...user, template: t };
+      const onVerifiedUser = (user) => {
+        const savedUser = { ...user };
         setCurrentUser(savedUser);
-        setTemplate(t);
-        DB.set(DB.KEYS.customerTemplate, t);
         DB.set(DB.KEYS.currentCustomer, savedUser);
         const list = DB.get(DB.KEYS.customers, []);
         const idx = list.findIndex(c => (savedUser.email && c.email === savedUser.email) || (savedUser.phone && c.phone === savedUser.phone));
@@ -384,7 +463,7 @@
           portal: 'customer',
           actor: savedUser.name,
           action: 'Customer Login',
-          detail: `Template: ${t} • Area: ${savedUser.location || 'Bangalore'}`
+          detail: `Area: ${savedUser.location || 'Bangalore'}`
         });
         setAuthOpen(false);
         notify(`Welcome back, ${savedUser.name.split(' ')[0]}! Personalized view ready.`);
@@ -498,12 +577,12 @@
 
               <nav className="hidden lg:flex items-center gap-1 bg-white/50 p-1 rounded-full border border-forest/10 text-xs font-bold text-forest">
                 {[
-                  ['home', 'Story & Home'],
-                  ['pantry', 'Living Pantry'],
-                  ['boxes', 'Boxes & Plans'],
-                  ['guide', 'Field Guide'],
-                  ['about', 'About Us']
-                ].map(([id, label]) => (
+                  ['home', 'Story & Home', true],
+                  ['pantry', 'Living Pantry', true],
+                  ['boxes', 'Boxes & Plans', vis.showBoxes || vis.showSubscriptions],
+                  ['guide', 'Field Guide', vis.showNotebook],
+                  ['about', 'About Us', true]
+                ].filter(([, , show]) => show !== false).map(([id, label]) => (
                   <button
                     key={id}
                     onClick={() => goTab(id)}
@@ -517,6 +596,14 @@
               </nav>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={toggleTheme}
+                  className="px-3 py-2 rounded-full bg-white/85 border border-forest/15 text-[11px] font-bold text-forest hover:bg-sage cursor-pointer whitespace-nowrap"
+                  title="Toggle Light / Dark Mode"
+                >
+                  {theme === 'dark' ? '☀ Light' : '☾ Dark'}
+                </button>
+
                 {currentUser ? (
                   <button
                     onClick={() => setAccountOpen(true)}
@@ -535,13 +622,15 @@
                   </button>
                 )}
 
-                <button
-                  onClick={() => setChatOpen(true)}
-                  className="hidden md:flex items-center gap-2 rounded-full bg-forestDeep text-white px-3.5 py-1.5 text-xs font-bold hover:bg-botanical shadow-md cursor-pointer border border-gold/30"
-                >
-                  <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy" className="w-6 h-6 rounded-full object-cover border border-gold" />
-                  Ask Broccy
-                </button>
+                {vis.showChatbot !== false && (
+                  <button
+                    onClick={() => setChatOpen(true)}
+                    className="hidden md:flex items-center gap-2 rounded-full bg-forestDeep text-white px-3.5 py-1.5 text-xs font-bold hover:bg-botanical shadow-md cursor-pointer border border-gold/30"
+                  >
+                    <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy" className="w-6 h-6 rounded-full object-cover border border-gold" />
+                    Ask Broccy
+                  </button>
+                )}
 
                 <button
                   onClick={() => setCartOpen(true)}
@@ -566,19 +655,20 @@
                 {currentUser && (
                   <PersonalizedMemberBar
                     user={currentUser}
-                    template={template}
-                    applyTemplate={applyTemplate}
+                    theme={theme}
+                    toggleTheme={toggleTheme}
                     quiz={myLatestQuiz}
                     orders={myOrders}
                     loyaltyPoints={loyaltyPoints}
                     repeatLast={() => repeatLastOrder(myOrders[0])}
                     openAccount={() => setAccountOpen(true)}
                     openQuiz={() => setQuizOpen(true)}
+                    showQuiz={vis.showQuiz !== false}
                   />
                 )}
-                <Hero settings={settings} products={sortedProducts} cats={visibleCats} onExplore={(c) => goTab('pantry', c)} openQuiz={() => setQuizOpen(true)} openChat={() => setChatOpen(true)} onSelect={setSelected} user={currentUser} />
+                <Hero settings={settings} products={sortedProducts} cats={visibleCats} onExplore={(c) => goTab('pantry', c)} openQuiz={() => setQuizOpen(true)} openChat={() => setChatOpen(true)} onSelect={setSelected} user={currentUser} vis={vis} />
                 {currentUser && recommendedProducts.length > 0 && (
-                  <RecommendedForYou user={currentUser} quiz={myLatestQuiz} products={recommendedProducts} onSelect={setSelected} add={add} />
+                  <RecommendedForYou user={currentUser} quiz={myLatestQuiz} products={recommendedProducts} onSelect={setSelected} add={add} showPricing={vis.showPricing !== false} />
                 )}
                 {settings.sections.trustStrip && <TrustMarquee settings={settings} />}
                 {settings.sections.categories && <CategoryPills cats={visibleCats} products={sortedProducts} onSelect={(c) => goTab('pantry', c)} />}
@@ -595,11 +685,12 @@
                   add={add}
                   limit={9}
                   onMore={() => goTab('pantry')}
+                  showPricing={vis.showPricing !== false}
                 />
-                {settings.sections.quizTeaser && <QuizTeaser openQuiz={() => setQuizOpen(true)} openChat={() => setChatOpen(true)} />}
-                {settings.sections.buildBox && <BoxBuilder products={sortedProducts} box={box} setBox={setBox} addBox={addBox} />}
-                {settings.sections.subscriptions && <Subscriptions plans={plans} value={subPlan} setValue={setSubPlan} settings={settings} />}
-                {settings.sections.notebook && <NotebookSection products={sortedProducts} add={add} />}
+                {settings.sections.quizTeaser && vis.showQuiz !== false && <QuizTeaser openQuiz={() => setQuizOpen(true)} openChat={() => setChatOpen(true)} showChatbot={vis.showChatbot !== false} />}
+                {settings.sections.buildBox && vis.showBoxes !== false && <BoxBuilder products={sortedProducts} box={box} setBox={setBox} addBox={addBox} />}
+                {settings.sections.subscriptions && vis.showSubscriptions !== false && <Subscriptions plans={plans} value={subPlan} setValue={setSubPlan} settings={settings} />}
+                {settings.sections.notebook && vis.showNotebook !== false && <NotebookSection products={sortedProducts} add={add} />}
                 {settings.sections.recipes && <RecipesBlock products={sortedProducts} onSelect={setSelected} />}
                 {settings.sections.aboutUs && <AboutSection settings={settings} faqs={faqs} notify={notify} currentUser={currentUser} />}
               </>
@@ -613,9 +704,11 @@
                     <h1 className="display text-4xl md:text-6xl font-bold mt-2">Freshly Harvested Collection</h1>
                     <p className="text-white/70 text-sm mt-2 max-w-xl">Filter by dynamic category, flavor goal, or search by nutrient. Harvested within 6 hours of delivery.</p>
                   </div>
-                  <button onClick={() => setQuizOpen(true)} className="gold-button rounded-full px-6 py-3 text-xs shrink-0 cursor-pointer flex items-center gap-2">
-                    <Icon name="spark" size={14} /> Personalize with Quiz
-                  </button>
+                  {vis.showQuiz !== false && (
+                    <button onClick={() => setQuizOpen(true)} className="gold-button rounded-full px-6 py-3 text-xs shrink-0 cursor-pointer flex items-center gap-2">
+                      <Icon name="spark" size={14} /> Personalize with Quiz
+                    </button>
+                  )}
                 </div>
                 <CatalogView
                   title=""
@@ -628,18 +721,19 @@
                   onSelect={setSelected}
                   add={add}
                   standalone
+                  showPricing={vis.showPricing !== false}
                 />
               </div>
             )}
 
             {activeTab === 'boxes' && (
               <div className="py-8 animate-in">
-                <BoxBuilder products={sortedProducts} box={box} setBox={setBox} addBox={addBox} />
-                <Subscriptions plans={plans} value={subPlan} setValue={setSubPlan} settings={settings} />
+                {vis.showBoxes !== false && <BoxBuilder products={sortedProducts} box={box} setBox={setBox} addBox={addBox} />}
+                {vis.showSubscriptions !== false && <Subscriptions plans={plans} value={subPlan} setValue={setSubPlan} settings={settings} />}
               </div>
             )}
 
-            {activeTab === 'guide' && (
+            {activeTab === 'guide' && vis.showNotebook !== false && (
               <div className="py-8 animate-in">
                 <NotebookSection products={sortedProducts} add={add} />
               </div>
@@ -671,9 +765,9 @@
                 <div className="text-[10px] uppercase tracking-[0.2em] text-gold font-bold mb-4">Customer Links</div>
                 <div className="space-y-2.5 text-xs text-white/70">
                   <button onClick={() => goTab('pantry')} className="block hover:text-white cursor-pointer">Living Pantry</button>
-                  <button onClick={() => goTab('boxes')} className="block hover:text-white cursor-pointer">Tasting Boxes &amp; Plans</button>
-                  <button onClick={() => goTab('guide')} className="block hover:text-white cursor-pointer">19-Page Field Guide</button>
-                  <button onClick={() => setQuizOpen(true)} className="block text-leaf hover:text-white font-semibold cursor-pointer">Interactive Green Quiz</button>
+                  {(vis.showBoxes !== false || vis.showSubscriptions !== false) && <button onClick={() => goTab('boxes')} className="block hover:text-white cursor-pointer">Tasting Boxes &amp; Plans</button>}
+                  {vis.showNotebook !== false && <button onClick={() => goTab('guide')} className="block hover:text-white cursor-pointer">19-Page Field Guide</button>}
+                  {vis.showQuiz !== false && <button onClick={() => setQuizOpen(true)} className="block text-leaf hover:text-white font-semibold cursor-pointer">Interactive Green Quiz</button>}
                   <button onClick={() => goTab('about')} className="block hover:text-white cursor-pointer">About Us &amp; FAQ</button>
                 </div>
               </div>
@@ -683,11 +777,13 @@
                   <div>{settings.address}</div>
                   <div className="text-leaf">{settings.deliveryRadius}</div>
                   <div>{settings.email}</div>
-                  <div className="pt-2">
-                    <a href="./b2b/" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/10 border border-gold/35 text-goldLight font-bold hover:bg-gold hover:text-forestDeep transition-all">
-                      <Icon name="building" size={13} /> Restaurants &amp; B2B Portal →
-                    </a>
-                  </div>
+                  {vis.showB2bLink !== false && (
+                    <div className="pt-2">
+                      <a href="./b2b/" className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/10 border border-gold/35 text-goldLight font-bold hover:bg-gold hover:text-forestDeep transition-all">
+                        <Icon name="building" size={13} /> Restaurants &amp; B2B Portal →
+                      </a>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -710,30 +806,34 @@
                   <Icon name={ic} size={14} /> <span className="hidden sm:inline">{lbl}</span>
                 </button>
               ))}
-              <button onClick={() => setChatOpen(true)} className="w-9 h-9 rounded-full overflow-hidden border border-gold cursor-pointer">
-                <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy" className="w-full h-full object-cover" />
-              </button>
+              {vis.showChatbot !== false && (
+                <button onClick={() => setChatOpen(true)} className="w-9 h-9 rounded-full overflow-hidden border border-gold cursor-pointer">
+                  <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy" className="w-full h-full object-cover" />
+                </button>
+              )}
             </div>
           </div>
 
           {/* Sleek Compact Floating Broccy Mascot */}
-          <button
-            onClick={() => setChatOpen(true)}
-            className="hidden lg:flex fixed bottom-6 right-6 z-40 group glass-dark text-white p-1.5 rounded-full items-center shadow-2xl hover:pr-4 transition-all cursor-pointer"
-            title="Ask Broccy AI"
-          >
-            <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy AI" className="w-11 h-11 rounded-full object-cover border border-gold shrink-0" />
-            <div className="overflow-hidden max-w-0 opacity-0 group-hover:max-w-[120px] group-hover:opacity-100 group-hover:ml-2.5 transition-all duration-300 whitespace-nowrap text-left">
-              <div className="text-xs font-bold text-goldLight leading-tight">Ask Broccy</div>
-              <div className="text-[10px] text-white/65">Green Concierge</div>
-            </div>
-          </button>
+          {vis.showChatbot !== false && (
+            <button
+              onClick={() => setChatOpen(true)}
+              className="hidden lg:flex fixed bottom-6 right-6 z-40 group glass-dark text-white p-1.5 rounded-full items-center shadow-2xl hover:pr-4 transition-all cursor-pointer"
+              title="Ask Broccy AI"
+            >
+              <img src={asset('greens_photos/broccy_mascot.jpg')} alt="Broccy AI" className="w-11 h-11 rounded-full object-cover border border-gold shrink-0" />
+              <div className="overflow-hidden max-w-0 opacity-0 group-hover:max-w-[120px] group-hover:opacity-100 group-hover:ml-2.5 transition-all duration-300 whitespace-nowrap text-left">
+                <div className="text-xs font-bold text-goldLight leading-tight">Ask Broccy</div>
+                <div className="text-[10px] text-white/65">Green Concierge</div>
+              </div>
+            </button>
+          )}
 
           {/* Modals */}
           {cartOpen && <CartDrawer cart={cart} total={cartTotal} close={() => setCartOpen(false)} qty={(id, d) => setCart(c => c.map(x => x.id === id ? { ...x, qty: Math.max(1, x.qty + d) } : x))} remove={(id) => setCart(c => c.filter(x => x.id !== id))} checkout={handleCheckout} currentUser={currentUser} openAuth={() => setAuthOpen(true)} />}
           {selected && <ProductDetailModal p={selected} close={() => setSelected(null)} add={add} openChat={() => { setSelected(null); setChatOpen(true); }} />}
-          {authOpen && <UnifiedLoginModal dbMode={dbMode} currentTemplate={template} close={() => setAuthOpen(false)} onVerifiedCustomer={onVerifiedUser} notify={notify} />}
-          {accountOpen && currentUser && <AccountDrawer user={currentUser} orders={myOrders} quiz={myLatestQuiz} loyaltyPoints={loyaltyPoints} totalSpent={totalSpent} template={template} applyTemplate={applyTemplate} repeatOrder={repeatLastOrder} close={() => setAccountOpen(false)} logout={handleLogout} openQuiz={() => { setAccountOpen(false); setQuizOpen(true); }} />}
+          {authOpen && <UnifiedLoginModal dbMode={dbMode} close={() => setAuthOpen(false)} onVerifiedCustomer={onVerifiedUser} notify={notify} />}
+          {accountOpen && currentUser && <AccountDrawer user={currentUser} orders={myOrders} quiz={myLatestQuiz} loyaltyPoints={loyaltyPoints} totalSpent={totalSpent} theme={theme} toggleTheme={toggleTheme} repeatOrder={repeatLastOrder} close={() => setAccountOpen(false)} logout={handleLogout} openQuiz={() => { setAccountOpen(false); setQuizOpen(true); }} />}
           {quizOpen && <InteractiveGreenQuiz products={sortedProducts} user={currentUser} close={() => setQuizOpen(false)} addBox={addBox} notify={notify} />}
           {chatOpen && <BroccyChatbot products={sortedProducts} cats={visibleCats} plans={plans} user={currentUser} orders={myOrders} close={() => setChatOpen(false)} add={add} openQuiz={() => { setChatOpen(false); setQuizOpen(true); }} onSelect={(p) => { setChatOpen(false); setSelected(p); }} />}
 
@@ -746,12 +846,7 @@
       );
     }
 
-    function PersonalizedMemberBar({ user, template, applyTemplate, quiz, orders, loyaltyPoints, repeatLast, openAccount, openQuiz }) {
-      const templates = [
-        ['glassy', 'Glassy'],
-        ['sanctuary', 'Sanctuary'],
-        ['minimal', 'Minimal']
-      ];
+    function PersonalizedMemberBar({ user, theme, toggleTheme, quiz, orders, loyaltyPoints, repeatLast, openAccount, openQuiz, showQuiz }) {
       return (
         <section className="px-4 md:px-7 pt-5 max-w-7xl mx-auto animate-in">
           <div className="glass rounded-[2rem] p-4 md:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 border border-gold/30">
@@ -777,22 +872,18 @@
                   <button onClick={openAccount} className="px-3 py-1.5 rounded-full bg-gold/20 border border-gold/35 font-bold text-forest cursor-pointer">
                     {quiz.archetype} • {quiz.matchPct || 94}%
                   </button>
-                ) : (
+                ) : showQuiz ? (
                   <button onClick={openQuiz} className="px-3 py-1.5 rounded-full bg-gold/20 border border-gold/35 font-bold text-forest hover:bg-gold/35 cursor-pointer">
                     Unlock Archetype Quiz →
                   </button>
-                )}
+                ) : null}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex items-center bg-sage/80 p-1 rounded-full border border-forest/10 text-[10px] font-bold">
-                {templates.map(([id, lbl]) => (
-                  <button key={id} onClick={() => applyTemplate(id)} className={`px-3 py-1.5 rounded-full cursor-pointer transition-all ${template === id ? 'bg-forest text-white shadow' : 'text-forest hover:bg-white/60'}`}>
-                    {lbl}
-                  </button>
-                ))}
-              </div>
+              <button onClick={toggleTheme} className="rounded-full bg-sage/85 border border-forest/15 px-3.5 py-2 text-[11px] font-bold text-forest hover:bg-white cursor-pointer">
+                {theme === 'dark' ? '☀ Switch to Light Mode' : '☾ Switch to Dark Mode'}
+              </button>
               {orders.length > 0 && (
                 <button onClick={repeatLast} className="gold-button rounded-full px-4 py-2 text-[11px] cursor-pointer">
                   Repeat Last Order
@@ -807,7 +898,7 @@
       );
     }
 
-    function RecommendedForYou({ user, quiz, products, onSelect, add }) {
+    function RecommendedForYou({ user, quiz, products, onSelect, add, showPricing = true }) {
       return (
         <section className="px-6 py-8 max-w-7xl mx-auto animate-in">
           <div className="flex flex-wrap items-end justify-between gap-3 mb-5">
@@ -834,8 +925,12 @@
                   </div>
                 </button>
                 <div className="px-4 pb-4 flex items-center justify-between gap-2">
-                  <span className="font-bold text-sm text-forest">₹{p.price40} <span className="text-[10px] font-normal text-forest/55">/40g</span></span>
-                  <button onClick={() => add(p, '40g')} className="px-3.5 py-1.5 rounded-full bg-forest text-white text-[10px] font-bold hover:bg-botanical cursor-pointer">+ Quick Add</button>
+                  {showPricing ? (
+                    <span className="font-bold text-sm text-forest">₹{p.price40} <span className="text-[10px] font-normal text-forest/55">/40g</span></span>
+                  ) : (
+                    <span className="text-[10px] font-bold text-botanical">Price on request</span>
+                  )}
+                  <button onClick={() => showPricing ? add(p, '40g') : onSelect(p)} className="px-3.5 py-1.5 rounded-full bg-forest text-white text-[10px] font-bold hover:bg-botanical cursor-pointer">{showPricing ? '+ Quick Add' : 'Details'}</button>
                 </div>
               </div>
             ))}
@@ -844,7 +939,7 @@
       );
     }
 
-    function Hero({ settings, products, cats, onExplore, openQuiz, openChat, onSelect, user }) {
+    function Hero({ settings, products, cats, onExplore, openQuiz, openChat, onSelect, user, vis }) {
       const spotlight = products.find(p => p.featured && p.inStock !== false) || products[0];
       return (
         <section className="relative py-10 md:py-14 px-6 overflow-hidden">
@@ -861,9 +956,11 @@
               <p className="mt-5 text-base md:text-lg text-forest/75 max-w-xl leading-relaxed">{settings.heroSubtitle}</p>
 
               <div className="mt-7 flex flex-wrap gap-3">
-                <button onClick={openQuiz} className="bg-forest text-white rounded-full px-7 py-3.5 text-sm font-bold shadow-xl hover:bg-botanical flex items-center gap-2 cursor-pointer">
-                  <Icon name="spark" size={17} className="text-leaf" /> {settings.heroCtaPrimary}
-                </button>
+                {(!vis || vis.showQuiz !== false) && (
+                  <button onClick={openQuiz} className="bg-forest text-white rounded-full px-7 py-3.5 text-sm font-bold shadow-xl hover:bg-botanical flex items-center gap-2 cursor-pointer">
+                    <Icon name="spark" size={17} className="text-leaf" /> {settings.heroCtaPrimary}
+                  </button>
+                )}
                 <button onClick={() => onExplore('All')} className="glass rounded-full px-7 py-3.5 text-sm font-bold text-forest hover:bg-white flex items-center gap-2 cursor-pointer">
                   {settings.heroCtaSecondary} <Icon name="arrow" size={15} />
                 </button>
@@ -972,7 +1069,7 @@
       );
     }
 
-    function CatalogView({ title, products, cats, filter, setFilter, query, setQuery, onSelect, add, limit, onMore, standalone }) {
+    function CatalogView({ title, products, cats, filter, setFilter, query, setQuery, onSelect, add, limit, onMore, standalone, showPricing = true }) {
       const catNames = ['All', ...cats.map(c => c.name), 'Detox & Fitness', 'Mild & Kids'];
       const filtered = products.filter(p => {
         const q = query.trim().toLowerCase();
@@ -1031,16 +1128,22 @@
                     <p className="text-xs text-forest/70 mt-3 line-clamp-2">{p.description}</p>
                   </div>
                 </button>
-                <div className="px-6 pb-6 grid grid-cols-2 gap-2.5">
-                  <button disabled={p.inStock === false} onClick={() => add(p, '40g')} className="rounded-2xl bg-white/85 border border-forest/15 p-3 text-left hover:border-leaf cursor-pointer disabled:opacity-40">
-                    <div className="text-[9px] uppercase font-bold text-forest/50">40g Pack</div>
-                    <div className="font-bold text-forest text-sm">₹{p.price40}</div>
-                  </button>
-                  <button disabled={p.inStock === false} onClick={() => add(p, '80g')} className="rounded-2xl bg-forest text-white p-3 text-left hover:bg-botanical cursor-pointer disabled:opacity-40">
-                    <div className="text-[9px] uppercase font-bold text-white/60">80g Pack</div>
-                    <div className="font-bold text-leaf text-sm">₹{p.price80}</div>
-                  </button>
-                </div>
+                {showPricing ? (
+                  <div className="px-6 pb-6 grid grid-cols-2 gap-2.5">
+                    <button disabled={p.inStock === false} onClick={() => add(p, '40g')} className="rounded-2xl bg-white/85 border border-forest/15 p-3 text-left hover:border-leaf cursor-pointer disabled:opacity-40">
+                      <div className="text-[9px] uppercase font-bold text-forest/50">40g Pack</div>
+                      <div className="font-bold text-forest text-sm">₹{p.price40}</div>
+                    </button>
+                    <button disabled={p.inStock === false} onClick={() => add(p, '80g')} className="rounded-2xl bg-forest text-white p-3 text-left hover:bg-botanical cursor-pointer disabled:opacity-40">
+                      <div className="text-[9px] uppercase font-bold text-white/60">80g Pack</div>
+                      <div className="font-bold text-leaf text-sm">₹{p.price80}</div>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="px-6 pb-6">
+                    <button onClick={() => onSelect(p)} className="w-full rounded-full bg-forest text-white py-2.5 text-xs font-bold hover:bg-botanical cursor-pointer">View Nutrition &amp; Pairings →</button>
+                  </div>
+                )}
               </article>
             ))}
           </div>
@@ -1056,7 +1159,7 @@
       );
     }
 
-    function QuizTeaser({ openQuiz, openChat }) {
+    function QuizTeaser({ openQuiz, openChat, showChatbot = true }) {
       return (
         <section className="px-6 py-10">
           <div className="max-w-7xl mx-auto glass-dark rounded-[2.8rem] p-9 md:p-14 text-white flex flex-col md:flex-row justify-between items-start md:items-center gap-8">
@@ -1067,7 +1170,7 @@
             </div>
             <div className="flex flex-wrap gap-3 shrink-0">
               <button onClick={openQuiz} className="gold-button rounded-full px-7 py-3.5 text-xs cursor-pointer">Start 4-Step Quiz →</button>
-              <button onClick={openChat} className="rounded-full bg-white/10 border border-white/25 text-white px-6 py-3.5 text-xs font-bold hover:bg-white/20 cursor-pointer">Chat with Broccy</button>
+              {showChatbot && <button onClick={openChat} className="rounded-full bg-white/10 border border-white/25 text-white px-6 py-3.5 text-xs font-bold hover:bg-white/20 cursor-pointer">Chat with Broccy</button>}
             </div>
           </div>
         </section>
@@ -1381,12 +1484,8 @@
       );
     }
 
-    function UnifiedLoginModal({ dbMode, currentTemplate, close, onVerifiedCustomer, notify }) {
+    function UnifiedLoginModal({ dbMode, close, onVerifiedCustomer, notify }) {
       const [role, setRole] = useState('customer'); // customer | partner | admin
-      const [custTpl, setCustTpl] = useState(currentTemplate || 'glassy');
-      const [b2bTpl, setB2bTpl] = useState(() => DB.get(DB.KEYS.b2bTemplate, 'sheet'));
-      const [adminTpl, setAdminTpl] = useState(() => DB.get(DB.KEYS.adminTemplate, 'command'));
-      const [adminWin, setAdminWin] = useState('customer');
       const [err, setErr] = useState('');
 
       // Customer fields
@@ -1405,25 +1504,9 @@
       const [pVol, setPVol] = useState('10–15 trays / week');
       const [pNotes, setPNotes] = useState('');
 
-      const CUST_TEMPLATES = [
-        { id: 'glassy', name: 'Glassy Botanical', desc: 'Frosted ivory glass & floating herbs', swatch: 'linear-gradient(135deg,#F8F7F0,#CBE0B6)' },
-        { id: 'sanctuary', name: 'Emerald Sanctuary', desc: 'Deep forest night luxury & gold', swatch: 'linear-gradient(135deg,#061F10,#1F6B3A)' },
-        { id: 'minimal', name: 'Minimal Crisp', desc: 'Pure editorial white & sharp lines', swatch: 'linear-gradient(135deg,#FFFFFF,#E9F1E2)' }
-      ];
-      const B2B_TEMPLATES = [
-        { id: 'sheet', name: 'Executive Sheet', desc: 'Table view with retail vs wholesale', swatch: 'linear-gradient(135deg,#062011,#B79B58)' },
-        { id: 'gallery', name: 'Chef Gallery', desc: 'Visual plating cards & color notes', swatch: 'linear-gradient(135deg,#1F6B3A,#E5D3A0)' },
-        { id: 'express', name: 'Compact Express', desc: 'Fast +/- grid for rapid ordering', swatch: 'linear-gradient(135deg,#121B14,#8DBF45)' }
-      ];
-      const ADMIN_TEMPLATES = [
-        { id: 'command', name: 'Executive Command', desc: 'Dark forest sidebar & white cards', swatch: 'linear-gradient(135deg,#062011,#F3F4EE)' },
-        { id: 'dense', name: 'Dense Operations', desc: 'High-density slate ops console', swatch: 'linear-gradient(135deg,#0F1E18,#264638)' },
-        { id: 'atelier', name: 'Editorial Atelier', desc: 'Warm ivory & champagne gold suite', swatch: 'linear-gradient(135deg,#F7F3E9,#C7AC68)' }
-      ];
-
       const handleGoogleCustomer = async () => {
         const res = await DB.signInWithGoogle();
-        if (res.ok) onVerifiedCustomer({ ...res.user, location: cLoc }, custTpl);
+        if (res.ok) onVerifiedCustomer({ ...res.user, location: cLoc });
         else setErr(res.reason === 'firebase_not_configured' ? 'Cloud Google Sign-In activates once Firebase keys are added in shared/firebase-config.js.' : res.reason);
       };
 
@@ -1439,7 +1522,7 @@
           email: cEmail.trim(),
           location: cLoc,
           provider: 'customer_login'
-        }, custTpl);
+        });
       };
 
       const submitPartner = (e) => {
@@ -1454,60 +1537,46 @@
           businessType: pType,
           city: pCity,
           estWeeklyVolume: pVol,
-          notes: pNotes.trim(),
-          template: b2bTpl
+          notes: pNotes.trim()
+        });
+        DB.recordIntent({
+          portal: 'b2b',
+          actor: saved.businessName,
+          contact: saved.email,
+          intent: 'Commission Slab & Onboarding',
+          source: 'partner_signup',
+          detail: `${pType} • ${pVol} • ${pCity}`
         });
         notify(`Partner ${saved.approvalStatus === 'Approved' ? 'signed in' : 'registered — pending approval'}! Redirecting…`);
-        window.location.href = `./b2b/?template=${encodeURIComponent(b2bTpl)}`;
+        window.location.href = './b2b/';
       };
 
-      const goAdmin = (winOverride) => {
-        const w = winOverride || adminWin;
-        DB.set(DB.KEYS.adminTemplate, adminTpl);
+      const goAdmin = (win) => {
         DB.recordActivity({
           portal: 'admin',
           actor: 'Admin Portal Launch',
           action: 'Redirected to Admin Suite',
-          detail: `Window: ${w} • Template: ${adminTpl}`
+          detail: `Window: ${win}`
         });
-        window.location.href = `./admin/?template=${encodeURIComponent(adminTpl)}&window=${encodeURIComponent(w)}`;
+        window.location.href = `./admin/?window=${encodeURIComponent(win)}`;
       };
-
-      const TplGrid = ({ list, value, onChange }) => (
-        <div className="grid grid-cols-3 gap-2">
-          {list.map(t => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => onChange(t.id)}
-              className={`rounded-2xl p-2.5 text-left border-2 transition-all cursor-pointer ${
-                value === t.id ? 'border-forest bg-sage/80 shadow-sm' : 'border-forest/10 bg-white/80 hover:border-leaf'
-              }`}
-            >
-              <div className="h-7 rounded-lg mb-2 border border-black/10" style={{ background: t.swatch }}></div>
-              <div className="text-[11px] font-bold text-forest leading-tight">{t.name}</div>
-              <div className="text-[9px] text-forest/65 mt-0.5 leading-snug">{t.desc}</div>
-            </button>
-          ))}
-        </div>
-      );
 
       return (
         <div className="fixed inset-0 z-[150] modal-bg flex items-center justify-center p-4" onClick={close}>
-          <div className="modal-sheet bg-ivory rounded-[2.2rem] max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 md:p-8 shadow-2xl relative border border-gold/30" onClick={e => e.stopPropagation()}>
+          <div className="modal-sheet bg-ivory rounded-[2.2rem] max-w-xl w-full max-h-[92vh] overflow-y-auto p-6 md:p-8 shadow-2xl relative border border-gold/30" onClick={e => e.stopPropagation()}>
             <button onClick={close} className="absolute top-5 right-5 w-9 h-9 rounded-full bg-white grid place-items-center text-forest shadow cursor-pointer"><Icon name="x" size={16} /></button>
             <div className="pr-10">
               <div className="text-[10px] uppercase tracking-[0.22em] text-botanical font-bold">GoAura Unified Access</div>
-              <h3 className="display text-3xl font-bold text-forest mt-1">One Login. Three Experiences.</h3>
-              <p className="text-xs text-forest/65 mt-1">Select your role and preferred interface template — we’ll tailor and route you automatically.</p>
+              <h3 className="display text-3xl font-bold text-forest mt-1">Sign In to GoAura</h3>
+              <p className="text-xs text-forest/65 mt-1">Choose your account type to continue.</p>
             </div>
 
             {/* 3 Role Option Cards */}
             <div className="grid grid-cols-3 gap-2.5 mt-5">
               {[
                 ['customer', 'user', 'Customer', 'Personalized store & loyalty'],
-                ['partner', 'building', 'Partner (B2B)', 'Register → approve → wholesale'],
-                ['admin', 'shield', 'Admin Studio', 'Customer & B2B control center']
+                ['partner', 'building', 'Partner (B2B)', 'Pitch, slabs & ordering'],
+                ['admin', 'shield', 'Admin Studio', 'Private control center']
               ].map(([id, ic, title, sub]) => (
                 <button
                   key={id}
@@ -1529,17 +1598,12 @@
             {/* ROLE 1: CUSTOMER */}
             {role === 'customer' && (
               <div className="mt-5 space-y-4">
-                <div>
-                  <div className="text-[11px] font-bold text-forest mb-2">1. Choose your Customer UI template</div>
-                  <TplGrid list={CUST_TEMPLATES} value={custTpl} onChange={setCustTpl} />
-                </div>
                 {dbMode === 'firebase' ? (
                   <button onClick={handleGoogleCustomer} className="w-full py-3 rounded-full bg-forest text-white text-xs font-bold hover:bg-botanical cursor-pointer">
                     Continue with Google Account →
                   </button>
                 ) : (
                   <form onSubmit={submitCustomer} className="space-y-3">
-                    <div className="text-[11px] font-bold text-forest">2. Enter your details to personalize this portal</div>
                     <div className="grid sm:grid-cols-2 gap-2.5">
                       <input required value={cName} onChange={e => setCName(e.target.value)} placeholder="Full Name *" className="rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
                       <input value={cPhone} onChange={e => setCPhone(e.target.value)} placeholder="Mobile (10 digits)" className="rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
@@ -1560,16 +1624,16 @@
 
             {/* ROLE 2: PARTNER (B2B) */}
             {role === 'partner' && (
-              <form onSubmit={submitPartner} className="mt-5 space-y-3.5">
+              <form onSubmit={submitPartner} className="mt-5 space-y-3">
                 <div className="p-3 rounded-xl bg-gold/15 border border-gold/35 text-[11px] text-forest leading-relaxed">
-                  <strong>Approval Policy:</strong> New partners start as <strong>Pending Admin Approval</strong>. Only an Admin can approve, reject, or change tier discounts — partners cannot approve themselves.
+                  <strong>Approval Policy:</strong> New partners start as <strong>Pending Admin Approval</strong>. Exact wholesale rates &amp; commission slabs are shared by GoAura Admin after review.
                 </div>
                 <div className="grid sm:grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
-                      DB.registerB2bPartner({ businessName: 'Verdant Kitchen Bangalore', name: 'Chef Meera Nair', email: 'chef@verdantkitchen.example', phone: '9845001122', businessType: 'Fine Dining', city: 'Koramangala, Bangalore', template: b2bTpl });
-                      window.location.href = `./b2b/?template=${encodeURIComponent(b2bTpl)}`;
+                      DB.registerB2bPartner({ businessName: 'Verdant Kitchen Bangalore', name: 'Chef Meera Nair', email: 'chef@verdantkitchen.example', phone: '9845001122', businessType: 'Fine Dining', city: 'Koramangala, Bangalore' });
+                      window.location.href = './b2b/';
                     }}
                     className="p-2.5 rounded-xl bg-sage border border-botanical/30 text-left text-[10px] hover:bg-white cursor-pointer"
                   >
@@ -1579,8 +1643,8 @@
                   <button
                     type="button"
                     onClick={() => {
-                      DB.registerB2bPartner({ businessName: 'Indiranagar Roastery & Kitchen', name: 'Chef Rohan Verma', email: 'rohan@roasterykitchen.example', phone: '9845112233', businessType: 'Café & Brunch', city: 'Indiranagar, Bangalore', template: b2bTpl });
-                      window.location.href = `./b2b/?template=${encodeURIComponent(b2bTpl)}`;
+                      DB.registerB2bPartner({ businessName: 'Indiranagar Roastery & Kitchen', name: 'Chef Rohan Verma', email: 'rohan@roasterykitchen.example', phone: '9845112233', businessType: 'Café & Brunch', city: 'Indiranagar, Bangalore' });
+                      window.location.href = './b2b/';
                     }}
                     className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 text-left text-[10px] hover:bg-white cursor-pointer"
                   >
@@ -1588,11 +1652,6 @@
                     <div className="text-amber-900/75 truncate">rohan@roasterykitchen.example</div>
                   </button>
                 </div>
-                <div>
-                  <div className="text-[11px] font-bold text-forest mb-2">1. Choose your Partner Portal template</div>
-                  <TplGrid list={B2B_TEMPLATES} value={b2bTpl} onChange={setB2bTpl} />
-                </div>
-                <div className="text-[11px] font-bold text-forest">2. Partner registration or returning login</div>
                 <div className="grid sm:grid-cols-2 gap-2.5">
                   <input required value={pBiz} onChange={e => setPBiz(e.target.value)} placeholder="Restaurant / Café / Kitchen Name *" className="rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
                   <input required value={pName} onChange={e => setPName(e.target.value)} placeholder="Chef / Buyer Full Name *" className="rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
@@ -1606,9 +1665,9 @@
                   </select>
                 </div>
                 <input value={pCity} onChange={e => setPCity(e.target.value)} placeholder="Area / City" className="w-full rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
-                <input value={pNotes} onChange={e => setPNotes(e.target.value)} placeholder="Optional menu notes or sample requests" className="w-full rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
+                <input value={pNotes} onChange={e => setPNotes(e.target.value)} placeholder="Optional menu notes or commission slab request" className="w-full rounded-xl bg-white border border-forest/15 px-3.5 py-2.5 text-xs outline-none" />
                 <button type="submit" className="w-full gold-button rounded-full py-3 text-xs cursor-pointer">
-                  Submit Registration &amp; Open Partner Portal →
+                  Submit &amp; Open Partner Portal →
                 </button>
               </form>
             )}
@@ -1616,38 +1675,20 @@
             {/* ROLE 3: ADMIN STUDIO */}
             {role === 'admin' && (
               <div className="mt-5 space-y-4">
-                <div className="p-3 rounded-xl bg-forestDeep text-goldLight text-[11px] leading-relaxed border border-gold/30">
-                  <strong>Protected Workspace:</strong> Admin Studio opens on its dedicated private route with dual windows (Customer Portal Admin + B2B Portal Admin). Authentication is verified inside Admin Studio — no credentials are stored on this public page.
-                </div>
-                <div>
-                  <div className="text-[11px] font-bold text-forest mb-2">1. Choose your Admin Studio template</div>
-                  <TplGrid list={ADMIN_TEMPLATES} value={adminTpl} onChange={setAdminTpl} />
-                </div>
-                <div>
-                  <div className="text-[11px] font-bold text-forest mb-2">2. Choose starting window</div>
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    <button type="button" onClick={() => setAdminWin('customer')} className={`p-3 rounded-2xl border-2 text-left cursor-pointer ${adminWin === 'customer' ? 'border-forest bg-sage' : 'border-forest/10 bg-white'}`}>
-                      <div className="text-xs font-bold text-forest">Window 1: Customer Portal Admin</div>
-                      <div className="text-[10px] text-forest/65 mt-0.5">Catalog, categories, UI customizer, orders, CRM &amp; logs</div>
-                    </button>
-                    <button type="button" onClick={() => setAdminWin('b2b')} className={`p-3 rounded-2xl border-2 text-left cursor-pointer ${adminWin === 'b2b' ? 'border-gold bg-gold/15' : 'border-forest/10 bg-white'}`}>
-                      <div className="text-xs font-bold text-forest">Window 2: B2B Portal Admin</div>
-                      <div className="text-[10px] text-forest/65 mt-0.5">Partner approvals, margins, RFQ pipeline &amp; settings</div>
-                    </button>
-                  </div>
+                <div className="p-3.5 rounded-xl bg-forestDeep text-goldLight text-[11px] leading-relaxed border border-gold/30">
+                  <strong>Protected Admin Control Center:</strong> Only verified Admins can switch portal templates, control visible sections/pricing, assign CRM tasks, and approve B2B partner commission slabs.
                 </div>
                 <div className="grid sm:grid-cols-2 gap-2.5">
-                  <button type="button" onClick={() => goAdmin(adminWin)} className="w-full bg-forestDeep text-goldLight rounded-full py-3 text-xs font-bold hover:bg-forest cursor-pointer">
-                    Launch Selected Window →
+                  <button type="button" onClick={() => goAdmin('customer')} className="w-full bg-forestDeep text-goldLight rounded-full py-3 text-xs font-bold hover:bg-forest cursor-pointer">
+                    Open Customer Admin →
                   </button>
-                  <button type="button" onClick={() => {
-                    DB.set(DB.KEYS.adminTemplate, adminTpl);
-                    window.open(`./admin/?template=${encodeURIComponent(adminTpl)}&window=b2b`, 'goaura_admin_b2b');
-                    window.location.href = `./admin/?template=${encodeURIComponent(adminTpl)}&window=customer`;
-                  }} className="w-full gold-button rounded-full py-3 text-xs cursor-pointer">
-                    Open Both Windows
+                  <button type="button" onClick={() => goAdmin('b2b')} className="w-full gold-button rounded-full py-3 text-xs cursor-pointer">
+                    Open B2B Admin →
                   </button>
                 </div>
+                <button type="button" onClick={() => { window.open('./admin/?window=b2b', 'goaura_admin_b2b'); window.location.href = './admin/?window=customer'; }} className="w-full py-2.5 rounded-full border border-forest/20 bg-white text-forest text-xs font-bold cursor-pointer hover:bg-sage">
+                  Launch Both Admin Windows Side-by-Side
+                </button>
               </div>
             )}
           </div>
@@ -1655,7 +1696,7 @@
       );
     }
 
-    function AccountDrawer({ user, orders, quiz, loyaltyPoints, totalSpent, template, applyTemplate, repeatOrder, close, logout, openQuiz }) {
+    function AccountDrawer({ user, orders, quiz, loyaltyPoints, totalSpent, theme, toggleTheme, repeatOrder, close, logout, openQuiz }) {
       return (
         <div className="fixed inset-0 z-[150] modal-bg flex justify-end" onClick={close}>
           <aside className="modal-sheet w-full max-w-md h-full bg-ivory/95 backdrop-blur-xl p-6 flex flex-col justify-between shadow-2xl overflow-y-auto" onClick={e => e.stopPropagation()}>
@@ -1682,15 +1723,14 @@
                 </div>
               </div>
 
-              <div className="glass rounded-2xl p-4">
-                <div className="text-[10px] uppercase font-bold text-botanical mb-2">Portal Template Preference</div>
-                <div className="grid grid-cols-3 gap-1.5 text-[11px] font-bold">
-                  {[['glassy', 'Glassy'], ['sanctuary', 'Sanctuary'], ['minimal', 'Minimal']].map(([id, lbl]) => (
-                    <button key={id} onClick={() => applyTemplate(id)} className={`py-2 rounded-xl cursor-pointer border ${template === id ? 'bg-forest text-white border-forest' : 'bg-white/80 text-forest border-forest/15'}`}>
-                      {lbl}
-                    </button>
-                  ))}
+              <div className="glass rounded-2xl p-4 flex items-center justify-between gap-3">
+                <div>
+                  <div className="text-[10px] uppercase font-bold text-botanical">Display Mode</div>
+                  <div className="text-xs text-forest/70">{theme === 'dark' ? 'Dark Mode Active' : 'Light Mode Active'}</div>
                 </div>
+                <button onClick={toggleTheme} className="px-4 py-2 rounded-full bg-forest text-white text-xs font-bold cursor-pointer">
+                  {theme === 'dark' ? '☀ Switch Light' : '☾ Switch Dark'}
+                </button>
               </div>
 
               <div className="glass rounded-2xl p-4">
@@ -1779,6 +1819,14 @@
           matchPct,
           recommended: picks.map(p => p.name),
           answers: finalAns
+        });
+        DB.recordIntent({
+          portal: 'customer',
+          actor: user?.name || 'Guest',
+          contact: user?.email || user?.phone || '',
+          intent: finalAns.goal === 'detox' ? 'Detox & Immunity' : finalAns.goal === 'energy' ? 'Energy & Fitness' : finalAns.goal === 'glow' ? 'Skin & Longevity' : 'Family & Digestion',
+          source: 'quiz',
+          detail: `${archetype} • Top picks: ${picks.map(p => p.name).join(', ')}`
         });
         notify('Green Profile saved!');
       };

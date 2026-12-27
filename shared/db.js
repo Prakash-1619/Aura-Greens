@@ -39,10 +39,14 @@
     customerTemplate: PREFIX + 'customer_template',
     b2bTemplate: PREFIX + 'b2b_template',
     adminTemplate: PREFIX + 'admin_template',
+    customerTheme: PREFIX + 'customer_theme',   // 'light' | 'dark' (Customer-controlled)
+    b2bTheme: PREFIX + 'b2b_theme',             // 'light' | 'dark' (Partner-controlled)
+    crmTasks: PREFIX + 'crm_tasks',             // Admin-assigned tasks & ownership
+    intentEvents: PREFIX + 'intent_events',     // Customer & partner intent signals
     activityLog: PREFIX + 'activity_log',
-    adminUsers: PREFIX + 'admin_users',     // multi-admin profiles (SHA-256 password hashes only)
-    currentAdmin: PREFIX + 'active_admin',  // logged-in admin session profile
-    adminHash: PREFIX + 'admin_pass_hash'   // legacy hash key kept for cleanup/compatibility
+    adminUsers: PREFIX + 'admin_users',         // multi-admin profiles (SHA-256 password hashes only)
+    currentAdmin: PREFIX + 'active_admin',      // logged-in admin session profile
+    adminHash: PREFIX + 'admin_pass_hash'       // legacy hash key kept for cleanup/compatibility
   };
 
   function safeRead(key, fallback) {
@@ -546,6 +550,8 @@
         template: data.template || prev.template || 'sheet',
         approvalStatus: prev.approvalStatus || 'Pending',
         approvedTierPct: Number(prev.approvedTierPct || 0),
+        showExactPricing: prev.showExactPricing === true,
+        accountManager: prev.accountManager || 'Unassigned',
         adminNote: prev.adminNote || '',
         lastLogin: nowStr,
         loginCount: (prev.loginCount || 1) + 1
@@ -566,6 +572,8 @@
         template: data.template || 'sheet',
         approvalStatus: 'Pending',
         approvedTierPct: 0,
+        showExactPricing: false,
+        accountManager: 'Unassigned',
         adminNote: '',
         provider: data.provider || 'partner_registration',
         createdAt: nowStr,
@@ -586,16 +594,21 @@
     return saved;
   }
 
-  function updateB2bApproval(uidOrEmail, approvalStatus, approvedTierPct = 5, adminNote = '') {
+  function updateB2bApproval(uidOrEmail, approvalStatus, approvedTierPct = 5, adminNote = '', accountManager = undefined, showExactPricing = undefined) {
     const accounts = safeRead(KEYS.b2bAccounts, []);
     const key = String(uidOrEmail || '').toLowerCase();
     let updated = null;
     const next = accounts.map(a => {
       if (String(a.uid || '').toLowerCase() === key || String(a.email || '').toLowerCase() === key) {
+        const nextShowPrice = showExactPricing !== undefined
+          ? !!showExactPricing
+          : (approvalStatus === 'Approved' ? (a.showExactPricing !== false) : false);
         updated = {
           ...a,
           approvalStatus,
-          approvedTierPct: approvalStatus === 'Approved' ? Number(approvedTierPct || 5) : 0,
+          approvedTierPct: approvalStatus === 'Approved' ? Number(approvedTierPct || 0) : 0,
+          showExactPricing: nextShowPrice,
+          accountManager: accountManager !== undefined ? accountManager : (a.accountManager || 'Unassigned'),
           adminNote: adminNote !== undefined ? adminNote : (a.adminNote || ''),
           reviewedAt: new Date().toLocaleString('en-IN')
         };
@@ -613,7 +626,7 @@
         portal: 'b2b',
         actor: 'Admin Studio',
         action: `Partner ${approvalStatus}`,
-        detail: `${updated.businessName}${approvalStatus === 'Approved' ? ` (Tier ${updated.approvedTierPct}% off)` : ''}`
+        detail: `${updated.businessName}${approvalStatus === 'Approved' ? ` (Slab ${updated.approvedTierPct}% • Prices ${updated.showExactPricing ? 'Visible' : 'Hidden'} • Owner: ${updated.accountManager})` : ''}`
       });
     }
     return updated;
@@ -762,6 +775,137 @@
     return { ok: true };
   }
 
+  // ---- CRM Tasks, Ownership & Intent Intelligence ----
+  function recordIntent({ portal = 'customer', actor = 'Guest', contact = '', intent = 'Browsing', source = 'web', detail = '' }) {
+    const list = safeRead(KEYS.intentEvents, []);
+    const item = {
+      id: uniqueId('INT'),
+      portal,
+      actor: String(actor || 'Guest').slice(0, 120),
+      contact: String(contact || '').slice(0, 200),
+      intent: String(intent || 'General Interest').slice(0, 80),
+      source: String(source || 'web').slice(0, 40),
+      detail: String(detail || '').slice(0, 260),
+      at: new Date().toLocaleString('en-IN'),
+      ts: Date.now()
+    };
+    safeWrite(KEYS.intentEvents, [item, ...list].slice(0, 300));
+    return item;
+  }
+
+  function createCrmTask(task) {
+    const list = safeRead(KEYS.crmTasks, []);
+    const nowStr = new Date().toLocaleString('en-IN');
+    const item = {
+      id: uniqueId('TSK'),
+      title: String(task.title || '').trim(),
+      category: task.category || 'Follow-up',
+      priority: task.priority || 'Normal',
+      status: task.status || 'Pending',
+      assigneeName: task.assigneeName || 'Unassigned',
+      linkedType: task.linkedType || 'Partner',
+      linkedName: String(task.linkedName || '').trim(),
+      dueDate: task.dueDate || '',
+      notes: String(task.notes || '').slice(0, 1000),
+      createdAt: nowStr,
+      updatedAt: nowStr
+    };
+    safeWrite(KEYS.crmTasks, [item, ...list].slice(0, 300));
+    recordActivity({
+      portal: 'admin',
+      actor: item.assigneeName,
+      action: 'Task Created',
+      detail: `${item.title} [${item.priority}]${item.linkedName ? ` • ${item.linkedName}` : ''}`
+    });
+    return item;
+  }
+
+  function updateCrmTask(id, patch) {
+    const list = safeRead(KEYS.crmTasks, []);
+    let updated = null;
+    const next = list.map(t => {
+      if (t.id === id) {
+        updated = { ...t, ...patch, updatedAt: new Date().toLocaleString('en-IN') };
+        return updated;
+      }
+      return t;
+    });
+    safeWrite(KEYS.crmTasks, next);
+    if (updated) {
+      recordActivity({
+        portal: 'admin',
+        actor: updated.assigneeName || 'Admin',
+        action: `Task ${updated.status}`,
+        detail: `${updated.title}${updated.linkedName ? ` • ${updated.linkedName}` : ''}`
+      });
+    }
+    return updated;
+  }
+
+  function deleteCrmTask(id) {
+    const list = safeRead(KEYS.crmTasks, []);
+    safeWrite(KEYS.crmTasks, list.filter(t => t.id !== id));
+  }
+
+  function seedDemoCrmIfEmpty() {
+    const tasks = safeRead(KEYS.crmTasks, null);
+    if (!Array.isArray(tasks) || tasks.length === 0) {
+      const today = new Date().toISOString().slice(0, 10);
+      safeWrite(KEYS.crmTasks, [
+        {
+          id: 'TSK-DEMO-1',
+          title: 'Review pending partner & share commission slab',
+          category: 'Commission Slab',
+          priority: 'Urgent',
+          status: 'Pending',
+          assigneeName: 'Prakash (Super Admin)',
+          linkedType: 'Partner',
+          linkedName: 'Indiranagar Roastery & Kitchen',
+          dueDate: today,
+          notes: 'Verify kitchen address and confirm 10–15 tray weekly drop schedule before approving.',
+          createdAt: new Date().toLocaleString('en-IN'),
+          updatedAt: new Date().toLocaleString('en-IN')
+        },
+        {
+          id: 'TSK-DEMO-2',
+          title: 'Dispatch complimentary tasting flight (3 × 80g)',
+          category: 'Sample Drop',
+          priority: 'High',
+          status: 'In Progress',
+          assigneeName: 'Prakash (Super Admin)',
+          linkedType: 'RFQ',
+          linkedName: 'Indiranagar Bistro Demo',
+          dueDate: today,
+          notes: 'Send Red Amaranth, Radish & Sunflower with printed pitch booklet.',
+          createdAt: new Date().toLocaleString('en-IN'),
+          updatedAt: new Date().toLocaleString('en-IN')
+        },
+        {
+          id: 'TSK-DEMO-3',
+          title: 'Check weekly retention & follow up VIP repeat customers',
+          category: 'Follow-up',
+          priority: 'Normal',
+          status: 'Pending',
+          assigneeName: 'Unassigned',
+          linkedType: 'Customer',
+          linkedName: 'Bangalore Weekly Subscribers',
+          dueDate: today,
+          notes: 'Assign to Customer Admin once team member is added.',
+          createdAt: new Date().toLocaleString('en-IN'),
+          updatedAt: new Date().toLocaleString('en-IN')
+        }
+      ], false);
+    }
+
+    const intents = safeRead(KEYS.intentEvents, null);
+    if (!Array.isArray(intents) || intents.length === 0) {
+      safeWrite(KEYS.intentEvents, [
+        { id: 'INT-DEMO-1', portal: 'b2b', actor: 'Indiranagar Roastery & Kitchen', contact: 'rohan@roasterykitchen.example', intent: 'Commission Slab Request', source: 'partner_signup', detail: 'Café & Brunch • 10–15 trays / week', at: new Date().toLocaleString('en-IN'), ts: Date.now() - 3600000 },
+        { id: 'INT-DEMO-2', portal: 'b2b', actor: 'Verdant Kitchen Bangalore', contact: 'chef@verdantkitchen.example', intent: 'Fine Dining Plating', source: 'partner_profile', detail: 'Interested in Ruby Amaranth & Basil contrast shoots', at: new Date().toLocaleString('en-IN'), ts: Date.now() - 7200000 }
+      ], false);
+    }
+  }
+
   function resetAllData() {
     const D = global.GOAURA_DATA;
     safeWrite(KEYS.products, D.DEFAULT_PRODUCTS);
@@ -775,6 +919,7 @@
 
   ensureDefaults();
   seedDemoApprovalIfEmpty();
+  seedDemoCrmIfEmpty();
   // Seed initial hashed Super Admin asynchronously in local preview mode
   ensureDefaultAdminSeed();
 
@@ -795,6 +940,10 @@
     recordB2bQuote,
     recordInquiry,
     recordActivity,
+    recordIntent,
+    createCrmTask,
+    updateCrmTask,
+    deleteCrmTask,
     registerB2bPartner,
     updateB2bApproval,
     ensureDefaultAdminSeed,
